@@ -1,0 +1,24 @@
+# Python & PyInstaller 빌드 산출물 제외
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.spec
+*.exe
+
+# 로컬 전용 설정 및 임시 파일 제외
+workspace_config.json
+.env
+~$*
+*.log
+
+# 대용량 데이터 워크스페이스 및 실무 엑셀/PPT 산출물 제외
+OxH_Studio_Data/
+00_마스터DB_및_템플릿/
+01_디자인원본_보관소/
+02_자동삽입용_이미지/
+04_컴플라이언스_원본/
+99_구버전_백업/
+Output_생성결과물/
+*.xlsx
+*.pptx

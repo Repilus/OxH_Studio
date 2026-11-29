@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OxH Studio — Engineered by odt.</title>
+  <!-- 브라우저 직접 엑셀 파싱/생성 엔진 (서버 재시작 없이 .xlsx 즉시 처리) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  
+  <link rel="stylesheet" href="/static/style.css?v=0.2">
+</head>
+<body>
+
+  <aside class="sidebar">
+    <div class="brand-header oxh-brand-header">
+      <svg class="oxh-mark-svg" viewBox="0 0 36 36" width="28" height="28" aria-hidden="true">
+        <rect x="1.5" y="1.5" width="33" height="33" rx="9" fill="#191C22" stroke="#FFD400" stroke-width="1.5"/>
+        <circle cx="12" cy="18" r="5.2" fill="none" stroke="#FFFFFF" stroke-width="2.3"/>
+        <path d="M18.5 13.5 L26.5 22.5 M26.5 13.5 L18.5 22.5" stroke="#FFD400" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+      <div class="oxh-brand-stack">
+        <div class="oxh-brand-name">O<span>x</span>H Studio</div>
+        <div class="oxh-brand-eng">Engineered by odt.</div>
+      </div>
+    </div>
+    <div class="nav-section-title">WORKFLOW PIPELINE (0~9)</div>
+    <ul class="nav-list" id="menuList">
+      <li class="nav-item active" data-tab="main"><span>0. 제안 스튜디오 홈</span><span class="step-badge">MAIN</span></li>
+      <li class="nav-item" data-tab="feature_db"><span>1. 기능 ID DB 관리</span><span class="step-badge">FLOW 1</span></li>
+      <li class="nav-item" data-tab="ui_asset"><span>2. UI 이미지 자산 편입</span><span class="step-badge">FLOW 2</span></li>
+      <li class="nav-item" data-tab="diagram"><span>3. 표준 도식 PNG 추출</span><span class="step-badge">FLOW 3</span></li>
+      <li class="nav-item" data-tab="hr_db"><span>4. 투입 인력 프로필 관리</span><span class="step-badge">FLOW 4</span></li>
+      <li class="nav-item" data-tab="ref_db"><span>5. 사업 실적(Reference) 등록</span><span class="step-badge">FLOW 5</span></li>
+      <li class="nav-item" data-tab="rfi_review"><span>6. RFI · 사전규격 3단계 검토</span><span class="step-badge">FLOW 6</span></li>
+      <li class="nav-item" data-tab="rfp_ai"><span>7. RFP 3단계 분석 & 반영</span><span class="step-badge">FLOW 7</span></li>
+      <li class="nav-item" data-tab="build_ppt"><span>8. 제안서 자동 생성 (빌드)</span><span class="step-badge">FLOW 8</span></li>
+      <li class="nav-item" data-tab="final_check"><span>9. 제출 전 최종 무결성 검사</span><span class="step-badge">FLOW 9</span></li>
+    </ul>
+    <div class="sidebar-footer">Excel All-in-One Sync Ready</div>
+  </aside>
+
+  <main class="main-container">
+    <header class="topbar">
+      <div class="topbar-title" id="currentTabTitle">0. 제안 스튜디오 홈</div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <div class="status-pill" id="serverStatus">ALL 10 MODULES READY</div>
+        <button type="button" class="lh-top-toggle" id="outDockToggleBtn" onclick="toggleOutputDock()">
+          <span>📦 결과물 보관함</span>
+          <span class="out-cnt-badge" id="outTopCount">0</span>
+        </button>
+        <button type="button" class="lh-top-toggle active" id="lhToggleBtn" onclick="toggleLocalHelper()">
+          <span>💡 가이드 패널</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+      </div>
+    </header>
+
+    <div class="tab-viewport">
+      <!-- [TAB 0] 토스 스타일 심플 홈 & 워크플로우 가이드 -->
+      <section class="tab-pane active" id="tab-main">
+
+        <!-- 1. 여유로운 상단 웰컴 헤더 -->
+        <div class="th-hero">
+          <div class="th-hero-main">
+            <div class="th-hero-text">
+              <span class="th-eyebrow">OxH STUDIO (OH-STUDIO) · ENGINEERED BY ODT.</span>
+              <h1 class="th-title">제안서 작업, <span>딱 3단계</span>로 끝내세요</h1>
+              <p class="th-subtitle">평소엔 우리 회사 기능·실적 자산을 모아두고, 입찰이 시작되면 엑셀 파일 하나로 제안서를 자동 조립합니다.</p>
+            </div>
+            <div class="th-util-btns">
+              <button type="button" class="th-pill-btn" onclick="toggleBpDrawer('bpOnboardingBox')">⚡ 초기 세팅 3가지</button>
+              <button type="button" class="th-pill-btn" onclick="toggleBpDrawer('bpBentoBox')">📐 레이아웃 모양 보기</button>
+              <button type="button" class="th-pill-btn" onclick="toggleMainGuide()">📖 운영가이드 원문</button>
+            </div>
+          </div>
+
+          <!-- 필요할 때만 펼쳐보는 보조 서랍 3종 (기존 스크립트 100% 호환) -->
+          <div class="bp-drawer th-light-drawer" id="bpOnboardingBox">
+            <div class="bp-drawer-title">
+              <span>최초 1회 환경 점검 (클릭해 체크해 두세요)</span>
+              <span style="font-size:12px; color:#8B95A1; font-weight:600;">브라우저에 자동 저장됩니다</span>
+            </div>
+            <div class="bp-check-grid">
+              <div class="bp-check-card" id="bpChk1" onclick="toggleBpCheck(1)">
+                <div class="bp-check-box">✓</div>
+                <div class="bp-check-body">
+                  <strong>1. 필수 패키지 & 파워포인트 설치 확인</strong>
+                  <p>최초 설치 실행기를 1회 돌리고, 도식 변환용 MS PowerPoint가 설치되어 있는지 확인합니다.</p>
+                </div>
+              </div>
+              <div class="bp-check-card" id="bpChk2" onclick="toggleBpCheck(2)">
+                <div class="bp-check-box">✓</div>
+                <div class="bp-check-body">
+                  <strong>2. 마스터 DB & A4 템플릿 위치 확인</strong>
+                  <p>00_마스터DB_및_템플릿 폴더 안에 마스터 엑셀(v4)과 세로·가로 템플릿이 있으면 준비 완료입니다.</p>
+                </div>
+              </div>
+              <div class="bp-check-card" id="bpChk3" onclick="toggleBpCheck(3)">
+                <div class="bp-check-box">✓</div>
+                <div class="bp-check-body">
+                  <strong>3. 작업 전 열려 있는 엑셀 창 닫기</strong>
+                  <p>마스터 엑셀이 열려 있으면 저장이 차단됩니다. 웹 스튜디오 사용 중에는 엑셀을 닫아 주세요.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bp-drawer th-light-drawer" id="bpBentoBox">
+            <div class="bp-drawer-title">
+              <span>장표 레이아웃 8종 한눈에 보기</span>
+              <span style="font-size:12px; color:#8B95A1;">칸 개수와 매핑할 기능 코드 개수를 맞춰 주세요</span>
+            </div>
+            <div class="bp-bento-grid">
+              <div class="bp-bento-item"><div class="bp-wire bp-w-1"><span></span></div><div class="bp-bento-meta"><strong>BENTO-1-ARCH</strong><span>전체 구성도 · 1개</span></div></div>
+              <div class="bp-bento-item"><div class="bp-wire bp-w-1"><span></span></div><div class="bp-bento-meta"><strong>BENTO-1-DETAIL</strong><span>핵심 기능 상세 · 1개</span></div></div>
+              <div class="bp-bento-item"><div class="bp-wire bp-w-2"><span></span><span></span></div><div class="bp-bento-meta"><strong>BENTO-2-SPLIT</strong><span>좌우 2분할 · 2개</span></div></div>
+              <div class="bp-bento-item"><div class="bp-wire bp-w-3"><span></span><span></span><span></span></div><div class="bp-bento-meta"><strong>BENTO-3-SPLIT</strong><span>3열 카드 · 3개</span></div></div>
+              <div class="bp-bento-item"><div class="bp-wire bp-w-6"><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="bp-bento-meta"><strong>BENTO-6-GRID</strong><span>6칸 요약표 · 6개</span></div></div>
+              <div class="bp-bento-item"><div class="bp-wire bp-w-tbl"><span></span><span></span></div><div class="bp-bento-meta"><strong>TABLE-COMPLIANCE</strong><span>요구사항 조견표 · 자동</span></div></div>
+              <div class="bp-bento-item"><div class="bp-wire bp-w-tbl"><span></span><span></span></div><div class="bp-bento-meta"><strong>TABLE-HR</strong><span>투입인력 프로필 표</span></div></div>
+              <div class="bp-bento-item"><div class="bp-wire bp-w-tbl"><span></span><span></span></div><div class="bp-bento-meta"><strong>TABLE-REF</strong><span>유사 사업실적 표</span></div></div>
+            </div>
+          </div>
+
+          <div class="guide-collapse" id="mainReadmeBox">운영가이드를 불러오는 중...</div>
+        </div>
+
+        <!-- 2. 사전규격(RFI) 검토 & 실전 제안서 제작 워크플로우 -->
+        <div class="th-section">
+          <div class="th-section-header">
+            <h2>사전규격 검토 & 실전 제안서 만들기</h2>
+            <p>RFI·사전규격 리스크 필터링(6번)부터 본 입찰 제안서 생성·검사(7~9번)까지 순서대로 진행하세요</p>
+          </div>
+
+          <div class="th-step-grid th-step-grid-4">
+            <div class="th-step-card th-pre-card" onclick="switchTab('rfi_review')">
+              <div class="th-step-top">
+                <span class="th-step-num th-pre-badge">PRE · 사전검토</span>
+                <span class="th-step-menu">6번 메뉴 · RFI 리스크 필터</span>
+              </div>
+              <h3 class="th-step-title">RFI · 사전규격 3단계 검토</h3>
+              <p class="th-step-desc">고객사 RFI/RFP의 위험 독소조항을 먼저 걸러내고, 유사 기능_DB 후보를 직접 골라 회신 엑셀을 뽑습니다.</p>
+              <div class="th-mini-steps">
+                <span><b>1단계</b> 자료·프롬프트</span>
+                <span><b>2단계</b> 후보선택·검증</span>
+                <span><b>3단계</b> 회신엑셀 출력</span>
+              </div>
+              <div class="th-step-cta">사전규격 검토하기 <span>→</span></div>
+            </div>
+
+            <div class="th-step-card" onclick="switchTab('rfp_ai')">
+              <div class="th-step-top">
+                <span class="th-step-num">STEP 1</span>
+                <span class="th-step-menu">7번 메뉴 · 멈춤 방지 3단계</span>
+              </div>
+              <h3 class="th-step-title">RFP 3단계 분석 & 바로 반영</h3>
+              <p class="th-step-desc">AI가 멈추지 않도록 3단계로 나누어 지시하고, 화면에 나온 표를 그대로 붙여넣어 목차와 조견표를 세팅합니다.</p>
+              <div class="th-mini-steps">
+                <span><b>1단계</b> 매핑점검·신규분리</span>
+                <span><b>2단계</b> 조견표 화면출력</span>
+                <span><b>3단계</b> 스토리보드 출력</span>
+              </div>
+              <div class="th-step-cta">3단계 분석 시작하기 <span>→</span></div>
+            </div>
+
+            <div class="th-step-card" onclick="switchTab('build_ppt')">
+              <div class="th-step-top">
+                <span class="th-step-num">STEP 2</span>
+                <span class="th-step-menu">8번 메뉴</span>
+              </div>
+              <h3 class="th-step-title">제안서 PPT 자동 생성</h3>
+              <p class="th-step-desc">세로·가로 A4 판형만 고르고 생성 버튼을 누르면 표준 디자인 템플릿에 글과 그림이 알아서 조립됩니다.</p>
+              <div class="th-step-cta">제안서 만들러 가기 <span>→</span></div>
+            </div>
+
+            <div class="th-step-card" onclick="switchTab('final_check')">
+              <div class="th-step-top">
+                <span class="th-step-num">STEP 3</span>
+                <span class="th-step-menu">9번 메뉴</span>
+              </div>
+              <h3 class="th-step-title">제출 전 마무리 검사</h3>
+              <p class="th-step-desc">수동으로 다듬은 최종 PPTX에 빠진 그림, 글자 넘침, 만료된 인증서가 없는지 1초 만에 점검합니다.</p>
+              <div class="th-step-cta">최종 무결성 검사하기 <span>→</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 평시 우리 회사 자산 보관함 (가볍고 깔끔한 5열 타일) -->
+        <div class="th-section">
+          <div class="th-section-header">
+            <h2>평시 자산 보관함 관리</h2>
+            <p>제안서에 자동으로 불러올 기능 설명, 이미지, 인력, 실적을 미리 등록해 두는 공간입니다</p>
+          </div>
+
+          <div class="th-asset-grid">
+            <div class="th-asset-card" onclick="switchTab('feature_db')">
+              <div class="th-asset-icon">📝</div>
+              <strong>1. 기능 문구 DB</strong>
+              <span>표준 기능 설명과 요약문 관리</span>
+            </div>
+
+            <div class="th-asset-card" onclick="switchTab('ui_asset')">
+              <div class="th-asset-icon">🖼️</div>
+              <strong>2. 화면 · 인증서</strong>
+              <span>솔루션 캡처와 인증서 이미지 연결</span>
+            </div>
+
+            <div class="th-asset-card" onclick="switchTab('diagram')">
+              <div class="th-asset-icon">📐</div>
+              <strong>3. 표준 도식 변환</strong>
+              <span>PPT 구성도를 고화질 PNG로 추출</span>
+            </div>
+
+            <div class="th-asset-card" onclick="switchTab('hr_db')">
+              <div class="th-asset-icon">👤</div>
+              <strong>4. 투입 인력</strong>
+              <span>담당자 프로필 및 수행경력 편집</span>
+            </div>
+
+            <div class="th-asset-card" onclick="switchTab('ref_db')">
+              <div class="th-asset-icon">🏆</div>
+              <strong>5. 사업 실적</strong>
+              <span>공공·금융 등 유사 레퍼런스 등록</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. 로컬 폴더 바로가기 (기존 자동 렌더링 유지) -->
+        <div class="th-section">
+          <div class="th-section-header" style="justify-content:space-between;">
+            <div style="display:flex; align-items:baseline; gap:12px; flex-wrap:wrap;">
+              <h2>내 PC 작업 폴더 열기</h2>
+              <p>카드를 클릭하면 윈도우 탐색기로 분리된 데이터 폴더가 바로 열립니다</p>
+            </div>
+            <span class="code-badge" id="wsConnectedPathBadge" style="cursor:pointer;" onclick="openFolder('workspace')" title="클릭하면 데이터 워크스페이스 루트 폴더를 엽니다">📂 데이터 경로 확인 중...</span>
+          </div>
+          <div class="folder-grid" id="folderGrid"></div>
+        </div>
+
+      </section>
+
+      <!-- [TAB 1] 기능 ID DB 관리 -->
+      <section class="tab-pane" id="tab-feature_db">
+        <div class="db-split">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">마스터 [기능_DB] 목록 (<span id="funcCount">0</span>건)</span>
+              <div style="display:flex; gap:6px;">
+                <input type="text" id="funcSearch" class="input-text" style="width:170px;" placeholder="ID, 기능명 검색..." oninput="renderFuncTable()" />
+                <button class="btn-outline" onclick="loadDbTable('func')">엑셀 동기화 ↻</button>
+                <button class="btn-outline" onclick="resetFuncForm()">+ 신규 기능</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="db-table">
+                <thead><tr><th>Func_ID</th><th>분류 / 기능명</th><th>시각자산 코드</th><th>축약상태</th></tr></thead>
+                <tbody id="funcTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">기능 ID 상세 편집 / 신규 등록</span>
+              <button class="btn-danger" onclick="deleteDbRecord('func', 'f_Func_ID')">삭제</button>
+            </div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label>기능 코드 (Func_ID) * <button type="button" class="btn-outline" style="padding:1px 6px; font-size:10.5px;" onclick="localAutoId('func')">자동 채번 ⚡</button></label>
+                <input type="text" id="f_Func_ID" class="input-text" placeholder="예: SG-NEW-001" />
+              </div>
+              <div class="form-group"><label>솔루션 (Product)</label><input type="text" id="f_Product" class="input-text" value="SecureGate V4.0" /></div>
+              <div class="form-group"><label>대분류 (Category_L)</label><input type="text" id="f_Category_L" class="input-text" placeholder="예: 03.자료연계(파일전송)" /></div>
+              <div class="form-group"><label>기능명 (Category_M) *</label><input type="text" id="f_Category_M" class="input-text" /></div>
+              <div class="form-group full"><label>RFP 매칭 키워드 (RFP_Keywords)</label><input type="text" id="f_RFP_Keywords" class="input-text" /></div>
+              <div class="form-group full"><label>핵심 헤드메시지 (Key_Message)</label><input type="text" id="f_Key_Message" class="input-text" /></div>
+              <div class="form-group full"><label>상세 본문 (Detail_Body)</label><textarea id="f_Detail_Body" class="input-area"></textarea></div>
+              <div class="form-group">
+                <label>자산 유형 (Asset_Type)</label>
+                <select id="f_Asset_Type" class="input-select"><option value="UI">UI</option><option value="DIAG">DIAG</option><option value="CERT">CERT</option><option value="NONE">NONE</option></select>
+              </div>
+              <div class="form-group"><label>자산 코드 (Asset_Code)</label><input type="text" id="f_Asset_Code" class="input-text" /></div>
+              <div class="form-group"><label>유효기간 (Valid_Until)</label><input type="text" id="f_Valid_Until" class="input-text" /></div>
+              <div class="form-group"><label>인증/규격 (Cert_Ref)</label><input type="text" id="f_Cert_Ref" class="input-text" /></div>
+              <div class="form-group full"><label>작도/배치 가이드 (Diagram_Guide)</label><input type="text" id="f_Diagram_Guide" class="input-text" /></div>
+              <div class="form-group"><label>축약 제목 (Title_Short)</label><input type="text" id="f_Title_Short" class="input-text" /></div>
+              <div class="form-group">
+                <label>축약 상태 (Short_Status)</label>
+                <select id="f_Short_Status" class="input-select"><option value="검수완료">검수완료</option><option value="자동초안(검수 필요)">자동초안(검수 필요)</option></select>
+              </div>
+              <div class="form-group full">
+                <label>축약 본문 (Body_Short) <button type="button" class="btn-outline" style="padding:2px 6px; font-size:10.5px;" onclick="autoDraftBodyShort()">원문 자동 요약 ⚡</button></label>
+                <textarea id="f_Body_Short" class="input-area" style="min-height:54px;"></textarea>
+              </div>
+              <div class="form-group full"><label>권장 레이아웃 (Reco_Layouts)</label><input type="text" id="f_Reco_Layouts" class="input-text" value="BENTO-3-SPLIT, BENTO-6-GRID" /></div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <label style="font-size:11.5px; display:flex; align-items:center; gap:5px;"><input type="checkbox" id="syncAssetCheck" checked /> [자산_대장] 동시 등록</label>
+              <button class="btn-run" onclick="saveFuncRecord()">마스터 엑셀에 저장 💾</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [TAB 2] UI 이미지 자산 편입 (방안 A: 스크롤 없는 좌우 반반 통합 레이아웃) -->
+      <section class="tab-pane" id="tab-ui_asset">
+        <div class="two-col" style="grid-template-columns: 0.98fr 1.02fr;">
+          <!-- 좌측: 기능 ID 목록 -->
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">STEP 1. 이미지를 넣을 [기능 ID] 선택 (<span id="assetFuncCount">0</span>건)</span>
+              <input type="text" id="assetFuncSearch" class="input-text" style="width:200px;" placeholder="기능 ID, 기능명, 설명 검색..." oninput="renderAssetFuncSelector()" />
+            </div>
+            <div class="table-wrap" style="max-height:560px;">
+              <table class="db-table">
+                <thead><tr><th style="width:95px;">Func_ID</th><th>기능명 및 간략 설명 (Key_Message)</th><th style="width:110px;">이미지 상태</th></tr></thead>
+                <tbody id="assetFuncTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 우측: 한 화면 통합 패널 (상단 슬림 정보 + 4열 입력 + 하단 [미리보기 | 드롭존] 1:1 분할) -->
+          <div class="panel" style="gap:14px;">
+            <div class="panel-header">
+              <span class="panel-title">STEP 2. 미리보기 확인 & 이미지 즉시 편입</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn-outline" onclick="openFolder('auto_images')">자산 폴더 ↗</button>
+                <button type="button" class="btn-run" style="padding:7px 13px; font-size:12px;" onclick="runScript('asset', 'import_assets.py')">대장 승인분 일괄반영 ▶</button>
+              </div>
+            </div>
+
+            <!-- 슬림형 선택 기능 배너 (app.js ID 100% 보존) -->
+            <div class="selected-func-banner slim">
+              <div class="sf-top">
+                <span id="sfIdText">좌측 목록에서 기능을 선택하세요</span>
+                <span id="sfTypeText"></span>
+              </div>
+              <div class="sf-title" id="sfTitleText">기능을 선택하면 현재 연결된 이미지와 표준 코드가 한 화면에 바로 뜹니다.</div>
+              <div class="sf-desc" id="sfDescText">미리보기 이미지를 클릭하면 원본 해상도로 크게 확대해 볼 수 있습니다.</div>
+            </div>
+
+            <!-- 컴팩트 4열 메타 입력 폼 -->
+            <div class="form-grid-4">
+              <div class="form-group"><label>연결 기능 ID</label><input type="text" id="assetUsedByInput" class="input-text" /></div>
+              <div class="form-group"><label>저장될 Asset_Code *</label><input type="text" id="assetCodeInput" class="input-text" /></div>
+              <div class="form-group">
+                <label>자산 유형 (폴더)</label>
+                <select id="assetTypeInput" class="input-select">
+                  <option value="UI">UI (화면 캡처)</option><option value="CERT">CERT (인증서/성적서)</option><option value="DIAG">DIAG (도식 이미지)</option>
+                </select>
+              </div>
+              <div class="form-group"><label>만료일 (CERT용)</label><input type="text" id="assetValidInput" class="input-text" placeholder="YYYY-MM-DD" /></div>
+            </div>
+
+            <!-- 핵심 개선: [좌: 실시간 미리보기] + [우: 드래그 앤 드롭 업로드] 1:1 가로 배치 -->
+            <div class="ui-workbench-split">
+              <div class="ui-wb-col">
+                <div class="ui-wb-head">
+                  <strong>🖼️ 현재 보유 이미지 미리보기</strong>
+                  <input type="text" id="uiSingleSearchInput" class="input-text ui-wb-search" placeholder="코드/파일명 검색..." oninput="searchSingleAssetPreview('ui')" />
+                </div>
+                <div class="single-preview-stage compact" id="uiSinglePreviewBox" title="이미지를 클릭하면 크게 확대됩니다">
+                  <div class="preview-empty-msg">좌측에서 <strong>기능 ID를 클릭</strong>하면<br/>이곳에 바로 표시됩니다.</div>
+                </div>
+              </div>
+
+              <div class="ui-wb-col">
+                <div class="ui-wb-head">
+                  <strong>📥 새 이미지 업로드 / 교체</strong>
+                  <span style="font-size:11px; color:var(--text-muted);">자동 코드명 저장</span>
+                </div>
+                <div class="drop-zone compact" id="uiDropZone" onclick="document.getElementById('uiFileInput').click()">
+                  <div class="dz-icon">📤</div>
+                  <h4>이미지 파일(.png, .jpg) 드래그 앤 드롭</h4>
+                  <p>놓는 즉시 위 <strong>Asset_Code</strong>로 저장되며<br/>좌측 미리보기에 바로 반영됩니다.</p>
+                  <input type="file" id="uiFileInput" accept=".png,.jpg,.jpeg,.webp" style="display:none" onchange="handleUiAssetUpload(this.files)" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [TAB 3] 표준 도식 PNG 추출 -->
+      <section class="tab-pane" id="tab-diagram">
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">01_디자인원본_보관소 (PPTX 전용)</span>
+              <div style="display:flex; gap:6px;">
+                <a class="btn-outline" id="masterDiagramDownloadBtn" href="/api/download/design_src?rel_path=표준도식_마스터_원본.pptx" download>마스터 원본 양식 다운로드 ↓</a>
+                <button class="btn-outline" onclick="openFolder('design_src')">폴더 ↗</button>
+              </div>
+            </div>
+            <div class="drop-zone" id="diagramDropZone" onclick="document.getElementById('diagramFileInput').click()">
+              <h4>도식 원본(.pptx) 업로드 / 덮어쓰기</h4>
+              <p>보관소 루트의 .pptx 파일만 아래에 표시됩니다.</p>
+              <input type="file" id="diagramFileInput" accept=".ppt,.pptx" style="display:none" onchange="handleDiagramUpload(this.files)" />
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:12px;">보관 중인 디자인 원본 (.pptx)</strong>
+              <button class="btn-run" onclick="runScript('diagram', 'export_diagrams_com.py')">PNG 일괄 추출 실행 ▶</button>
+            </div>
+            <div class="file-list-box" id="designSrcList"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">추출 완료 도식 단건 확인 (DIAG)</span>
+              <input type="text" id="diagSingleSearchInput" class="input-text" style="max-width:220px;" placeholder="도식 코드 검색 (예: NON_TCPIP)" oninput="searchSingleAssetPreview('diag')" />
+            </div>
+            <div class="single-preview-stage" id="diagSinglePreviewBox" style="min-height:340px;">
+              <div class="preview-empty-msg">평상시에는 비워 둡니다.<br/>검색창에 <strong>도식 코드</strong>를 입력하면 일치하는 도식 1장만 표시됩니다.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [TAB 4] 투입 인력 프로필 관리 -->
+      <section class="tab-pane" id="tab-hr_db">
+        <div class="db-split" style="grid-template-columns: 0.9fr 1.3fr;">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">마스터 [인력_DB] (<span id="hrCount">0</span>건)</span>
+              <div style="display:flex; gap:6px;">
+                <button class="btn-outline" onclick="loadDbTable('hr')">동기화 ↻</button>
+                <button class="btn-outline" onclick="resetHrForm()">+ 신규 인력</button>
+              </div>
+            </div>
+            <input type="text" id="hrSearch" class="input-text" placeholder="성명, 역할, 자격증 검색..." oninput="renderHrTable()" />
+            <div class="table-wrap">
+              <table class="db-table">
+                <thead><tr><th>HR_ID</th><th>성명 / 부서</th><th>등급 / 경력</th></tr></thead>
+                <tbody id="hrTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">상세투입인력 표 양식 편집기 (직책 기본값: 프로)</span>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <select id="hrRolePrefix" class="input-select" style="width:125px; padding:5px;" onchange="localAutoId('hr')">
+                  <option value="PE">HR-PE (구축)</option>
+                  <option value="PL">HR-PL (리더)</option>
+                  <option value="PM">HR-PM (관리)</option>
+                  <option value="EXEC">HR-EXEC (총괄)</option>
+                </select>
+                <input type="text" id="h_HR_ID" class="input-text" style="width:115px; font-weight:800;" placeholder="HR_ID" />
+                <button class="btn-danger" onclick="deleteDbRecord('hr', 'h_HR_ID')">삭제</button>
+                <button class="btn-run" onclick="saveHrRecord()">표 저장 💾</button>
+              </div>
+            </div>
+
+            <table class="db-table" style="border:1.5px solid #111;">
+              <tbody>
+                <tr>
+                  <th style="width:13%; position:static;">성명 *</th>
+                  <td style="width:18%;"><input type="text" id="h_Person_Name" class="input-text" /></td>
+                  <th style="width:11%; position:static;">소속</th>
+                  <td style="width:26%;">
+                    <div style="display:flex; gap:4px;">
+                      <input type="text" id="h_Affiliation" class="input-text" value="㈜한싹" />
+                      <input type="text" id="h_Department" class="input-text" value="보안기술지원부" />
+                    </div>
+                  </td>
+                  <th style="width:10%; position:static;">직책</th>
+                  <td style="width:10%;"><input type="text" id="h_Position" class="input-text" value="프로" /></td>
+                  <th style="width:10%; position:static;">연령</th>
+                  <td style="width:12%;"><input type="text" id="h_Age" class="input-text" /></td>
+                </tr>
+                <tr>
+                  <th style="position:static;">최종학력</th>
+                  <td colspan="3"><input type="text" id="h_Education" class="input-text" /></td>
+                  <th colspan="2" style="position:static;">해당분야 근무경력</th>
+                  <td colspan="2"><input type="text" id="h_Exp_Years" class="input-text" /></td>
+                </tr>
+                <tr>
+                  <th style="position:static;">기술등급</th>
+                  <td colspan="3"><input type="text" id="h_Grade" class="input-text" /></td>
+                  <th colspan="2" style="position:static;">보유 자격증</th>
+                  <td colspan="2"><input type="text" id="h_Cert_List" class="input-text" /></td>
+                </tr>
+                <tr>
+                  <th style="position:static;">참여임무</th>
+                  <td><input type="text" id="h_Mission" class="input-text" value="시스템 구축" /></td>
+                  <th style="position:static;">참여기간</th>
+                  <td><input type="text" id="h_Part_Period" class="input-text" value="2개월" /></td>
+                  <th style="position:static;">참여율</th>
+                  <td><input type="text" id="h_Part_Rate" class="input-text" value="100%" /></td>
+                  <th style="position:static;">투입M/M</th>
+                  <td><input type="text" id="h_Input_MM" class="input-text" value="2 M/M" /></td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="form-grid">
+              <div class="form-group"><label>총괄표 표시 역할명 (Role_Type)</label><input type="text" id="h_Role_Type" class="input-text" /></div>
+              <div class="form-group"><label>총괄표 담당업무 요약 (Assigned_Task)</label><input type="text" id="h_Assigned_Task" class="input-text" /></div>
+              <input type="hidden" id="h_Core_Career" />
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
+              <strong style="font-size:12.5px;">하단 수행경력 표 (제안 시마다 자유 편집)</strong>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn-outline" style="padding:3px 8px; font-size:11px;" onclick="clearHrCareerRows()">비우기</button>
+                <button type="button" class="btn-outline" style="padding:3px 8px; font-size:11px;" onclick="addHrCareerRow()">+ 행 추가</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:220px;">
+              <table class="db-table">
+                <thead><tr><th>사업명</th><th style="width:125px;">참여기간</th><th style="width:95px;">담당업무</th><th style="width:120px;">발주처</th><th style="width:65px;">비고</th><th style="width:36px;">삭제</th></tr></thead>
+                <tbody id="hrCareerEditBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [TAB 5] 사업 실적 등록 -->
+      <section class="tab-pane" id="tab-ref_db">
+        <div class="db-split">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">마스터 [실적_DB] (<span id="refCount">0</span>건)</span>
+              <div style="display:flex; gap:6px;">
+                <input type="text" id="refSearch" class="input-text" style="width:160px;" placeholder="발주처, 사업명 검색..." oninput="renderRefTable()" />
+                <button class="btn-outline" onclick="loadDbTable('ref')">엑셀 동기화 ↻</button>
+                <button class="btn-outline" onclick="resetRefForm()">+ 신규 수동작성</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:460px;">
+              <table class="db-table">
+                <thead><tr><th>Ref_ID</th><th>분야 / 발주처</th><th>사업명 / 기간</th><th>증명원</th></tr></thead>
+                <tbody id="refTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">수행실적 상세 편집 / 수동 등록</span>
+              <button class="btn-danger" onclick="deleteDbRecord('ref', 'r_Ref_ID')">삭제</button>
+            </div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label>분야 분류</label>
+                <input type="text" id="r_Sector" class="input-text" placeholder="예: 공공, 금융, 방산, 기업" onchange="localAutoId('ref', true)" />
+              </div>
+              <div class="form-group">
+                <label>실적 코드 (Ref_ID) * <button type="button" class="btn-outline" style="padding:1px 6px; font-size:10.5px;" onclick="localAutoId('ref')">자동 채번 ⚡</button></label>
+                <input type="text" id="r_Ref_ID" class="input-text" />
+              </div>
+              <div class="form-group"><label>발주처 (Client_Name) *</label><input type="text" id="r_Client_Name" class="input-text" /></div>
+              <div class="form-group"><label>수행 기간 (Period)</label><input type="text" id="r_Period" class="input-text" /></div>
+              <div class="form-group full"><label>사업명 (Project_Name) *</label><input type="text" id="r_Project_Name" class="input-text" /></div>
+              <div class="form-group"><label>적용 솔루션 (Supplied_Product)</label><input type="text" id="r_Supplied_Product" class="input-text" value="SecureGate V4.0" /></div>
+              <div class="form-group"><label>실적증명원 (Cert_Status)</label><input type="text" id="r_Cert_Status" class="input-text" value="발급가능 (실적보유)" /></div>
+              <div class="form-group full"><label>핵심 성과 메시지 (Key_Message)</label><input type="text" id="r_Key_Message" class="input-text" /></div>
+              <div class="form-group full"><label>구축 범위 및 상세 내용 (Scope_Detail)</label><textarea id="r_Scope_Detail" class="input-area"></textarea></div>
+            </div>
+            <div style="display:flex; justify-content:flex-end;"><button class="btn-run" onclick="saveRefRecord()">마스터 엑셀에 저장 💾</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [TAB 6] RFI · 사전규격 3단계 검토 (프롬프트 빌더 → 후보·리스크 매칭 확인 → 최종 엑셀 출력) -->
+      <section class="tab-pane" id="tab-rfi_review">
+
+        <!-- 상단 1·2·3단계 진행 배너 -->
+        <div class="rfp3-banner">
+          <div class="rfp3-banner-top">
+            <div>
+              <span class="rfp3-eyebrow">FLOW 6 · PRE-SALES RFI &amp; 사전규격 리스크 필터링</span>
+              <h2 class="rfp3-banner-title">고객사 RFI · 사전규격 검토, <span>1 → 2 → 3단계</span>로 후보 선택부터 회신 엑셀까지 끝내세요</h2>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn-outline" onclick="toggleOutputDock(true)">📦 추출본 보관함 열기</button>
+              <button type="button" class="btn-outline" onclick="refreshRfiFuncDb()">기능_DB 동기화 ↻ (<span id="rfiDbSyncCount">0</span>건)</button>
+              <button type="button" class="btn-run" onclick="runScript('ai_extract', 'export_ai_extract.py')">① AI 투입용 DB 추출본 생성 ▶</button>
+            </div>
+          </div>
+
+          <div class="rfp3-stepper">
+            <div class="rfp3-step-item active" id="rfiBannerStep1" onclick="focusRfiStage(1)">
+              <div class="rfp3-step-head">
+                <span class="rfp3-badge">1단계</span>
+                <span class="rfp3-format-tag">투입자료 준비 + 프롬프트</span>
+              </div>
+              <strong>검토 조건 체크 &amp; AI 지시문 복사</strong>
+              <p>고객사 RFI/RFP 원문과 DB 추출본을 AI에 올리고, 제품군·독소조항 필터가 반영된 프롬프트를 전달합니다.</p>
+            </div>
+
+            <div class="rfp3-step-item" id="rfiBannerStep2" onclick="focusRfiStage(2)">
+              <div class="rfp3-step-head">
+                <span class="rfp3-badge">2단계</span>
+                <span class="rfp3-format-tag">결과 입력 + 매칭 확인</span>
+              </div>
+              <strong>유사 기능_DB 후보 선택 &amp; 리스크 판정</strong>
+              <p>AI가 추려낸 유사 기능 후보(1~3순위) 중 알맞은 항목을 클릭해 확정하고 위험(독소조항) 사유를 점검합니다.</p>
+            </div>
+
+            <div class="rfp3-step-item" id="rfiBannerStep3" onclick="focusRfiStage(3)">
+              <div class="rfp3-step-head">
+                <span class="rfp3-badge">3단계</span>
+                <span class="rfp3-format-tag">최종 내용 엑셀 출력</span>
+              </div>
+              <strong>내부 리스크 보고서 &amp; 회신용 엑셀(.xlsx)</strong>
+              <p>확정된 매핑에 우리 기능_DB 상세 설명을 자동 결합하여 고객사 회신용 규격대비표 엑셀을 바로 내려받습니다.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== [1단계] 투입자료 준비 + 프롬프트 빌더 ==================== -->
+        <div class="two-col" id="rfiStagePanel1">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">1단계 · 투입자료 준비 및 검토 기준 설정</span>
+              <span class="status-ok">실시간 프롬프트 연동</span>
+            </div>
+
+            <div class="rfp3-attach-notice">
+              <span>📎 <strong>AI 채팅창 필수 첨부 2종:</strong> ① <code>고객사 RFI / 사전규격 / RFP 문서</code> + ② 상단 버튼으로 생성한 <code>AI 투입용 마스터DB 추출본</code></span>
+            </div>
+
+            <div class="form-group">
+              <label>검토 대상 주력 제품군 (복수 체크 가능)</label>
+              <div class="rfi-check-chips">
+                <label class="rfi-chip-label"><input type="checkbox" class="rfi-prod-chk" value="망연계(SecureGate)" checked onchange="buildRfiPromptText()" /><span>망연계 (SecureGate)</span></label>
+                <label class="rfi-chip-label"><input type="checkbox" class="rfi-prod-chk" value="단방향전송(SecureGate OW)" onchange="buildRfiPromptText()" /><span>단방향 전송 (OW)</span></label>
+                <label class="rfi-chip-label"><input type="checkbox" class="rfi-prod-chk" value="SSL가시성" onchange="buildRfiPromptText()" /><span>SSL 가시성</span></label>
+                <label class="rfi-chip-label"><input type="checkbox" class="rfi-prod-chk" value="패스워드·접근제어(PassGuard)" onchange="buildRfiPromptText()" /><span>접근·패스워드 제어</span></label>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>집중 필터링할 위험 · 독소조항 항목</label>
+              <div class="rfi-risk-checklist">
+                <label><input type="checkbox" class="rfi-risk-chk" value="당사 미보유 인증 요구 또는 특정 외산·타사 솔루션 전용 규격 종속" checked onchange="buildRfiPromptText()" /> 미보유 인증 요구 · 특정 타사/외산 규격 종속 여부</label>
+                <label><input type="checkbox" class="rfi-risk-chk" value="과도한 처리 성능 수치(CPS/TPS/대역폭/동시세션) 및 물리 NIC 포트 수 초과" checked onchange="buildRfiPromptText()" /> 과도한 처리 성능(CPS·TPS·대역폭) 및 물리 포트 초과</label>
+                <label><input type="checkbox" class="rfi-risk-chk" value="무상 커스터마이징 요구, 신규 화면/프로토콜 자체 개발, 타 시스템 연동 개발 책임 전가" checked onchange="buildRfiPromptText()" /> 무상 커스터마이징 · 타 시스템 연동 개발 책임 전가</label>
+                <label><input type="checkbox" class="rfi-risk-chk" value="과도한 무상하자보수 기간, 지체상금 특약, 소스코드 제공/임치 등 계약·사업관리 독소조항" checked onchange="buildRfiPromptText()" /> 과도한 하자보수 · 지체상금 · 소스코드 임치 등 계약 리스크</label>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>이번 검토 건 추가 당부사항 (선택 입력)</label>
+              <input type="text" id="rfiExtraRuleInput" class="input-text" placeholder="예: 공공 클라우드 전환 사업이니 멀티백신 연동과 암호화 모듈 요건을 특히 꼼꼼히 봐줘" oninput="buildRfiPromptText()" />
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">AI 채팅창에 복사해 넣을 지시문 (Gemini · Claude · GPT 공용)</span>
+              <button type="button" class="btn-run" onclick="copyRfiBuiltPrompt()">1단계 검토 프롬프트 복사 📋</button>
+            </div>
+            <div class="rfp3-prompt-card">
+              <div class="rfp3-prompt-top">
+                <div>
+                  <span class="rfp3-cur-step">STEP 1 지시문</span>
+                  <strong style="font-size:13.5px; color:#FFF; margin-left:6px;">유사 기능_DB 후보 Top-3 추천 &amp; 위험 독소조항 색출</strong>
+                </div>
+                <span style="font-size:11.5px; color:#9EA6B2;">출력 형식: 10열 TSV 코드블록</span>
+              </div>
+              <div class="rfp3-prompt-guide">
+                AI가 임의로 최종본을 확정 짓지 않고, 요구사항별로 <strong>가장 비슷한 우리 기능_DB 후보 최대 3개</strong>와 <strong>위험 등급(안전·주의·위험)</strong>을 표로 정리해 줍니다.
+              </div>
+              <div class="ai-prompt-preview" id="rfiBuiltPromptPreview" style="max-height:285px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== [2단계] 결과 입력 + 매칭 & 리스크 인터랙티브 확인 ==================== -->
+        <div class="panel" id="rfiStagePanel2">
+          <div class="panel-header">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span class="panel-title">2단계 · AI 분석 결과 입력 및 유사 기능_DB · 리스크 매칭 확정</span>
+              <span class="status-wait" id="rfiLoadedBadge">대기중 (0건)</span>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn-outline" onclick="loadSampleRfiData()">샘플 데이터 체험 🧪</button>
+              <button type="button" class="btn-outline" id="rfiTogglePasteBtn" onclick="toggleRfiPasteBox()">입력창 접기 ▴</button>
+              <button type="button" class="btn-danger" onclick="clearRfiWorkspace()">전체 초기화</button>
+            </div>
+          </div>
+
+          <!-- AI 코드블록 붙여넣기 영역 -->
+          <div class="rfp3-input-block" id="rfiPasteBoxWrap">
+            <div class="rfp3-input-head">
+              <div class="rfp3-input-label">
+                <span class="rfp3-num-pill">AI 코드블록 복붙</span>
+                <strong>AI가 출력한 10열 코드블록(TSV 또는 마크다운 표)을 그대로 붙여넣으세요</strong>
+              </div>
+              <button type="button" class="btn-run" style="padding:7px 15px; font-size:12px;" onclick="parseAndRenderRfiInput()">매칭 테이블로 불러오기 ⚡</button>
+            </div>
+            <textarea id="rfiRawInput" class="input-area rfp3-tsv-box" style="min-height:105px;" placeholder="Req_No	Category	Req_Title	Req_Summary	Risk_Level	Risk_Reason	AI_Decision	Cand_1	Cand_2	Cand_3&#10;RFI-001	자료연계	대용량 파일 전송 및 무결성 검증	망분리 환경 간 대용량 파일 송수신 시 해시 검증 지원	안전	-	수용	SG-FILE-004::대용량 파일 전송 및 이어보내기	SG-COM-010::3단계 전 구간 암호화 및 해시 무결성 검증	없음"></textarea>
+          </div>
+
+          <!-- 요약 필터 바 & 일괄 도구 -->
+          <div class="rfi-toolbar">
+            <div class="rfi-filter-group">
+              <button type="button" class="rfi-filter-btn active" data-filter="all" onclick="setRfiFilter('all')">전체 <b id="rfiCntAll">0</b></button>
+              <button type="button" class="rfi-filter-btn risk-high" data-filter="risk_high" onclick="setRfiFilter('risk_high')">🚨 위험(독소) <b id="rfiCntHigh">0</b></button>
+              <button type="button" class="rfi-filter-btn risk-warn" data-filter="risk_warn" onclick="setRfiFilter('risk_warn')">⚠️ 주의 <b id="rfiCntWarn">0</b></button>
+              <button type="button" class="rfi-filter-btn" data-filter="dec_ok" onclick="setRfiFilter('dec_ok')">✅ 수용 <b id="rfiCntOk">0</b></button>
+              <button type="button" class="rfi-filter-btn" data-filter="dec_part" onclick="setRfiFilter('dec_part')">🟡 부분·협의 <b id="rfiCntPart">0</b></button>
+              <button type="button" class="rfi-filter-btn" data-filter="dec_no" onclick="setRfiFilter('dec_no')">❌ 미지원 <b id="rfiCntNo">0</b></button>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn-outline" onclick="applyAllTop1Candidates()">1순위 후보 일괄 선택 ✓</button>
+              <button type="button" class="btn-outline" onclick="addManualRfiRow()">+ 수동 검토행 추가</button>
+            </div>
+          </div>
+
+          <!-- 마스터 기능_DB 전체 자동완성 Datalist -->
+          <datalist id="rfiMasterFuncDatalist"></datalist>
+
+          <!-- 인터랙티브 매칭 & 리스크 확인 표 -->
+          <div class="table-wrap rfi-table-wrap">
+            <table class="db-table rfi-match-table">
+              <thead>
+                <tr>
+                  <th style="width:105px;">요구번호 / 구분</th>
+                  <th style="width:23%;">고객사 요구사항 &amp; 원문 요약</th>
+                  <th style="width:20%;">위험도 &amp; 독소조항 필터</th>
+                  <th style="width:29%;">유사 [기능_DB] 후보 선택 (클릭 확정 · 직접 검색)</th>
+                  <th style="width:18%;">최종 수용판정 &amp; 회신의견</th>
+                </tr>
+              </thead>
+              <tbody id="rfiMatchTableBody">
+                <tr>
+                  <td colspan="5" style="text-align:center; padding:38px 16px; color:#8B95A1;">
+                    위 입력창에 AI 분석 결과를 붙여넣고 <strong>[매칭 테이블로 불러오기 ⚡]</strong>를 누르거나, 우측 상단 <strong>[샘플 데이터 체험 🧪]</strong>을 눌러 동작을 확인해 보세요.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ==================== [3단계] 최종 내용 엑셀 출력 & 연동 ==================== -->
+        <div class="panel rfi-export-panel" id="rfiStagePanel3">
+          <div class="panel-header">
+            <div>
+              <span class="panel-title">3단계 · 최종 검토 결과서 및 고객사 회신용 엑셀(.xlsx) 출력</span>
+              <span style="font-size:12px; color:#4E5968; margin-left:8px;">확정된 기능_DB 코드의 표준 설명을 자동 결합해 3개 시트로 생성합니다</span>
+            </div>
+          </div>
+
+          <div class="form-grid-4">
+            <div class="form-group">
+              <label>고객사 / 발주처명</label>
+              <input type="text" id="rfiMetaClient" class="input-text" placeholder="예: 한국OO공단" />
+            </div>
+            <div class="form-group">
+              <label>검토 대상 문서 / 사업명</label>
+              <input type="text" id="rfiMetaProject" class="input-text" placeholder="예: 2026년 망연계 고도화 RFI" />
+            </div>
+            <div class="form-group">
+              <label>검토 일자</label>
+              <input type="text" id="rfiMetaDate" class="input-text" />
+            </div>
+            <div class="form-group">
+              <label>검토 부서 / 담당자</label>
+              <input type="text" id="rfiMetaAuthor" class="input-text" value="전략기획팀" />
+            </div>
+          </div>
+
+          <div class="rfi-export-bar">
+            <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
+              <label style="font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="rfiOptJoinDbDetail" checked />
+                마스터 [기능_DB] 핵심메시지·상세본문(Detail_Body)을 회신 시트에 자동 결합
+              </label>
+            </div>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn-outline" onclick="copyRfiRiskSummaryText()">🚨 위험·협의 항목만 텍스트 복사 (공유용)</button>
+              <button type="button" class="btn-outline" onclick="bridgeRfiToRfpTab()">↗ 본입찰 확정 시 7번 탭(조견표)으로 넘기기</button>
+              <button type="button" class="btn-run rfi-btn-excel" onclick="exportFinalRfiExcel()">📥 최종 RFI 검토 · 회신 통합 엑셀(.xlsx) 다운로드</button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- [TAB 7] RFP 3단계 분석 & 일괄반영 -->
+      <section class="tab-pane" id="tab-rfp_ai">
+
+        <!-- 상단 한눈에 보는 1·2·3단계 진행 가이드 배너 -->
+        <div class="rfp3-banner">
+          <div class="rfp3-banner-top">
+            <div>
+              <span class="rfp3-eyebrow">AI 멈춤 방지 · 순차 워크플로우</span>
+              <h2 class="rfp3-banner-title">한 번에 시키지 않고 <span>1 → 2 → 3단계</span>로 끊어서 빠르게 받아오세요</h2>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn-outline" onclick="toggleOutputDock(true)">📦 추출본 보관함 열기</button>
+              <button type="button" class="btn-run" onclick="runScript('ai_extract', 'export_ai_extract.py')">① AI 투입용 DB 추출본 생성 ▶</button>
+            </div>
+          </div>
+
+          <div class="rfp3-stepper">
+            <div class="rfp3-step-item active" id="rfpBannerStep1" onclick="selectRfpPromptStep(1)">
+              <div class="rfp3-step-head">
+                <span class="rfp3-badge">1단계</span>
+                <span class="rfp3-format-tag">화면 요약 + 필요시만 .xlsx</span>
+              </div>
+              <strong>기존 DB 강제매핑 & 신규 분리</strong>
+              <p>70% 이상 유사한 항목은 기존 코드로 묶고, 진짜 없는 기능(0~3개)이 있을 때만 단일 엑셀로 받습니다.</p>
+            </div>
+
+            <div class="rfp3-step-item" id="rfpBannerStep2" onclick="selectRfpPromptStep(2)">
+              <div class="rfp3-step-head">
+                <span class="rfp3-badge">2단계</span>
+                <span class="rfp3-format-tag">화면 코드블록 (6열)</span>
+              </div>
+              <strong>[RFP_요구사항] 조견표 출력</strong>
+              <p>무거운 엑셀 생성 없이 채팅 화면에 탭(TSV) 코드블록으로 즉시 뿌리게 한 뒤 우측에 붙여넣습니다.</p>
+            </div>
+
+            <div class="rfp3-step-item" id="rfpBannerStep3" onclick="selectRfpPromptStep(3)">
+              <div class="rfp3-step-head">
+                <span class="rfp3-badge">3단계</span>
+                <span class="rfp3-format-tag">화면 코드블록 (7열)</span>
+              </div>
+              <strong>[스토리보드_생성] 매핑표 출력</strong>
+              <p>부가 열(거버닝 등)을 빼고 핵심 7열만 화면 코드블록으로 받아 우측에 붙여넣으면 반영이 끝납니다.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <!-- 좌측: AI에게 순서대로 복사해 줄 1·2·3단계 프롬프트 패널 -->
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">좌측 · AI 채팅창에 순서대로 복사해 넣기</span>
+              <button type="button" class="btn-outline" style="padding:5px 10px; font-size:11.5px;" onclick="downloadBlankAiTemplate()">빈 양식(.xlsx) 받기</button>
+            </div>
+
+            <div class="rfp3-attach-notice">
+              <span>📎 <strong>시작 전 필수:</strong> AI 채팅창에 <code>발주처 RFP 원문</code>과 방금 생성한 <code>AI 추출본</code> 파일 2개를 먼저 첨부하세요.</span>
+            </div>
+
+            <!-- 1·2·3단계 전환 탭 버튼 -->
+            <div class="rfp3-tab-bar">
+              <button type="button" class="rfp3-tab-btn active" id="rfpTabBtn1" onclick="selectRfpPromptStep(1)">1단계. 매핑점검·신규분리</button>
+              <button type="button" class="rfp3-tab-btn" id="rfpTabBtn2" onclick="selectRfpPromptStep(2)">2단계. 요구사항 화면출력</button>
+              <button type="button" class="rfp3-tab-btn" id="rfpTabBtn3" onclick="selectRfpPromptStep(3)">3단계. 스토리보드 화면출력</button>
+            </div>
+
+            <!-- 선택된 단계 설명 + 원클릭 복사 액션 -->
+            <div class="rfp3-prompt-card">
+              <div class="rfp3-prompt-top">
+                <div>
+                  <span class="rfp3-cur-step" id="rfpPromptStepBadge">STEP 1 지시문</span>
+                  <strong id="rfpPromptStepTitle" style="font-size:13.5px; color:#FFF; margin-left:6px;">요구사항 매핑 점검 및 진짜 신규기능만 분리</strong>
+                </div>
+                <button type="button" class="btn-run" style="background:var(--accent-yellow); color:#101216; padding:7px 14px; font-size:12px;" onclick="copyCurrentRfpStepPrompt()">이 단계 프롬프트 복사 📋</button>
+              </div>
+
+              <div class="rfp3-prompt-guide" id="rfpPromptStepGuide">
+                AI가 첫 턴부터 엑셀을 굽다가 멈추지 않도록, 먼저 화면에 매핑 요약과 신규 기능 유무만 텍스트로 브리핑하게 합니다.
+              </div>
+
+              <!-- 1단계 전용 보조 버튼 (신규기능이 나왔을 때만 엑셀 요청) -->
+              <div class="rfp3-sub-action" id="rfpStep1SubBox">
+                <span>💡 1단계 답변에 <strong>꼭 추가해야 할 신규 기능</strong>이 1개 이상 나왔다면?</span>
+                <button type="button" class="rfp3-mini-copy-btn" onclick="copyStep1ExcelFollowup()">신규기능만 엑셀(.xlsx) 요청 멘트 복사 📋</button>
+              </div>
+
+              <!-- 기존 app.js copySamplePrompt() 완벽 호환 ID 유지 -->
+              <div class="ai-prompt-preview" id="sampleAiPromptText" style="max-height:330px;"></div>
+            </div>
+          </div>
+
+          <!-- 우측: 1·2·3단계 결과 받아서 마스터 DB에 바로 반영하기 -->
+          <div style="display:flex; flex-direction:column; gap:16px;">
+            <div class="panel" style="background:#FFFDF2; border:2px solid #111;">
+              <div class="panel-header">
+                <span class="panel-title">우측 · AI 답변 붙여넣고 마스터 DB 반영</span>
+                <label style="font-size:12px; font-weight:700; display:flex; align-items:center; gap:6px; cursor:pointer; color:var(--text-main);">
+                  <input type="checkbox" id="aiExcelReplaceAll" checked /> 기존 RFP·스토리보드 비우고 새 사업으로 교체
+                </label>
+              </div>
+
+              <!-- [1단계 입력] 선택적 신규기능 엑셀 -->
+              <div class="rfp3-input-block">
+                <div class="rfp3-input-head">
+                  <div class="rfp3-input-label">
+                    <span class="rfp3-num-pill opt">1단계 · 선택</span>
+                    <strong>신규기능 전용 엑셀 첨부</strong>
+                    <span class="rfp3-hint">(신규 기능이 '없음'이면 비워두세요)</span>
+                  </div>
+                  <div style="display:flex; gap:6px; align-items:center;">
+                    <span class="status-wait" id="step1FileBadge">신규 없음 (0건)</span>
+                    <button type="button" class="btn-outline" style="padding:4px 10px; font-size:11.5px;" onclick="document.getElementById('step1NewFuncInput').click()">엑셀 선택</button>
+                    <button type="button" class="btn-outline" id="step1ClearBtn" style="padding:4px 8px; font-size:11.5px; display:none;" onclick="clearStep1NewFuncFile()">비우기</button>
+                    <input type="file" id="step1NewFuncInput" accept=".xlsx,.xls" style="display:none" onchange="handleStep1NewFuncSelect(this.files)" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- [2단계 입력] RFP_요구사항 화면 코드블록 붙여넣기 -->
+              <div class="rfp3-input-block">
+                <div class="rfp3-input-head">
+                  <div class="rfp3-input-label">
+                    <span class="rfp3-num-pill">2단계 · 화면복붙</span>
+                    <strong>[RFP_요구사항] 코드블록 붙여넣기</strong>
+                  </div>
+                  <span class="status-wait" id="step2CountBadge">대기중</span>
+                </div>
+                <textarea id="step2RfpTsvInput" class="input-area rfp3-tsv-box" placeholder="AI가 2단계에서 출력한 코드블록(Req_ID  Category  Req_Name  Req_Detail  Compliance  Note) 내용을 통째로 복사해 붙여넣으세요." oninput="previewStep2And3Counts()"></textarea>
+              </div>
+
+              <!-- [3단계 입력] 스토리보드_생성 화면 코드블록 붙여넣기 -->
+              <div class="rfp3-input-block">
+                <div class="rfp3-input-head">
+                  <div class="rfp3-input-label">
+                    <span class="rfp3-num-pill">3단계 · 화면복붙</span>
+                    <strong>[스토리보드_생성] 코드블록 붙여넣기 (7열)</strong>
+                  </div>
+                  <span class="status-wait" id="step3CountBadge">대기중</span>
+                </div>
+                <textarea id="step3SbTsvInput" class="input-area rfp3-tsv-box" placeholder="AI가 3단계에서 출력한 코드블록(Slide_No  Section_Path  RFP_Req_ID  RFP_Req_Summary  Slide_Title  Layout_Code  Mapped_IDs) 내용을 통째로 붙여넣으세요." oninput="previewStep2And3Counts()"></textarea>
+              </div>
+
+              <!-- 실행 버튼 바 -->
+              <div class="rfp3-submit-bar">
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn-outline" onclick="clearAllRfpStepInputs()">입력칸 비우기</button>
+                  <button type="button" class="btn-outline" onclick="exportCombinedRfpStepsExcel()">백업용 통합 엑셀(.xlsx) 저장 ↓</button>
+                </div>
+                <button type="button" class="btn-run" style="padding:11px 22px; font-size:13.5px;" onclick="applyRfpStepsToMasterDb()">마스터 DB에 일괄 반영하기 🚀</button>
+              </div>
+
+              <!-- 기존 3시트 통합 엑셀 드래그 앤 드롭 호환 영역 (app.js 이벤트 100% 보존) -->
+              <details class="rfp3-legacy-details">
+                <summary>기존 방식: 3개 시트가 합쳐진 통합 엑셀(.xlsx) 파일 직접 드래그하기 ▾</summary>
+                <div class="drop-zone" id="aiResultExcelDropZone" style="margin-top:10px; padding:18px 16px;" onclick="document.getElementById('aiResultExcelInput').click()">
+                  <h4>📥 [RFP_분석결과_통합본.xlsx] 파일을 이곳에 드래그하거나 클릭하세요</h4>
+                  <p>파일 내 <strong>[신규기능_등록] · [RFP_요구사항] · [스토리보드_생성]</strong> 시트를 읽어 마스터 DB에 일괄 등록합니다.</p>
+                  <input type="file" id="aiResultExcelInput" accept=".xlsx,.xls" style="display:none" onchange="handleAiResultExcelUpload(this.files)" />
+                </div>
+              </details>
+            </div>
+
+            <!-- 기존 RFP_요구사항 목록 확인 및 개별 편집 패널 (100% 유지) -->
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title">현재 등록된 [RFP_요구사항] 확인 (<span id="rfpCount">0</span>건)</span>
+                <div style="display:flex; gap:6px;">
+                  <button class="btn-outline" onclick="loadDbTable('rfp')">동기화 ↻</button>
+                  <button class="btn-outline" onclick="resetRfpForm()">+ 개별 추가</button>
+                </div>
+              </div>
+              <div class="table-wrap" style="max-height:210px;">
+                <table class="db-table">
+                  <thead><tr><th>Req_ID</th><th>구분 / 요구사항 명칭</th><th>수용</th></tr></thead>
+                  <tbody id="rfpTableBody"></tbody>
+                </table>
+              </div>
+              <div class="form-grid">
+                <div class="form-group"><label>요구번호 (Req_ID) *</label><input type="text" id="q_Req_ID" class="input-text" /></div>
+                <div class="form-group"><label>구분 (Category)</label><input type="text" id="q_Category" class="input-text" /></div>
+                <div class="form-group"><label>요구사항 명칭 (Req_Name)</label><input type="text" id="q_Req_Name" class="input-text" /></div>
+                <div class="form-group"><label>수용 여부 (Compliance)</label><input type="text" id="q_Compliance" class="input-text" value="수용" /></div>
+                <div class="form-group full"><label>요구 내용 요약 (Req_Detail)</label><input type="text" id="q_Req_Detail" class="input-text" /></div>
+                <div class="form-group full"><label>비고 (Note)</label><input type="text" id="q_Note" class="input-text" /></div>
+              </div>
+              <div style="display:flex; justify-content:space-between;">
+                <button class="btn-danger" onclick="deleteDbRecord('rfp', 'q_Req_ID')">선택 삭제</button>
+                <button class="btn-run" onclick="saveRfpRecord()">단건 저장 💾</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [TAB 8] 제안서 자동 생성 -->
+      <section class="tab-pane" id="tab-build_ppt">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">1. [사업_기본설정] 파이프라인 제어 (C5:C14)</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button type="button" class="btn-outline" onclick="toggleOutputDock(true)">📦 결과물 보관함 열기</button>
+              <button class="btn-outline" onclick="saveProjectConfig()">기본설정 저장 💾</button>
+              <button class="btn-run" onclick="saveAndBuildProposal()">기본설정 저장 후 제안서 PPTX 자동 생성 🚀</button>
+            </div>
+          </div>
+          <div class="form-grid-5">
+            <div class="form-group"><label>사업명 (Project_Name)</label><input type="text" id="cfg_Project_Name" class="input-text" /></div>
+            <div class="form-group"><label>발주처명 (Client_Name)</label><input type="text" id="cfg_Client_Name" class="input-text" /></div>
+            <div class="form-group">
+              <label>출력 판형 (Page_Format)</label>
+              <select id="cfg_Page_Format" class="input-select"><option value="세로 A4">세로 A4</option><option value="가로 A4">가로 A4</option></select>
+            </div>
+            <div class="form-group"><label>주력 제품 (Target_Product)</label><input type="text" id="cfg_Target_Product" class="input-text" /></div>
+            <div class="form-group">
+              <label>사전검증 (Strict_Precheck)</label>
+              <select id="cfg_Strict_Precheck" class="input-select"><option value="ON">ON (오류 시 중단)</option><option value="OFF">OFF (초안 강제생성)</option></select>
+            </div>
+            <div class="form-group"><label>제출 기준일 (YYYY-MM-DD)</label><input type="text" id="cfg_Submission_Date" class="input-text" /></div>
+            <div class="form-group"><label>전체 쪽수 표기 (Total_Pages)</label><input type="text" id="cfg_Total_Pages" class="input-text" /></div>
+            <div class="form-group">
+              <label>제본 가이드 (Binding_Guide)</label>
+              <select id="cfg_Binding_Guide" class="input-select"><option value="OFF">OFF (제출용)</option><option value="ON">ON (작업 확인용)</option></select>
+            </div>
+            <div class="form-group"><label>지정 장표만 생성 (Build_Only)</label><input type="text" id="cfg_Build_Only" class="input-text" /></div>
+            <div class="form-group">
+              <label>글꼴 점검 (Font_Check)</label>
+              <select id="cfg_Font_Check" class="input-select"><option value="ON">ON</option><option value="OFF">OFF</option></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="db-split">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">2. [스토리보드_생성] 장표 매핑 현황 (<span id="sbCount">0</span>장)</span>
+              <div style="display:flex; gap:6px;">
+                <button class="btn-outline" onclick="loadDbTable('storyboard')">엑셀 동기화 ↻</button>
+                <button class="btn-outline" onclick="resetSbForm()">+ 신규 장표</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:450px;">
+              <table class="db-table">
+                <thead><tr><th>장표</th><th>목차 / 슬라이드 제목</th><th>레이아웃 / 매핑 ID</th><th>정합성 판정</th></tr></thead>
+                <tbody id="sbTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:14px;">
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title">장표 상세 매핑 편집</span>
+                <button class="btn-danger" onclick="deleteDbRecord('storyboard', 's_Slide_No')">장표 삭제</button>
+              </div>
+              <div class="form-grid">
+                <div class="form-group"><label>장표 번호 (Slide_No) *</label><input type="text" id="s_Slide_No" class="input-text" placeholder="P-005" /></div>
+                <div class="form-group">
+                  <label>레이아웃 (Layout_Code) *</label>
+                  <select id="s_Layout_Code" class="input-select">
+                    <option value="BENTO-1-ARCH">BENTO-1-ARCH (1개)</option>
+                    <option value="BENTO-1-DETAIL">BENTO-1-DETAIL (1개)</option>
+                    <option value="BENTO-2-SPLIT">BENTO-2-SPLIT (2개)</option>
+                    <option value="BENTO-3-SPLIT" selected>BENTO-3-SPLIT (3개)</option>
+                    <option value="BENTO-6-GRID">BENTO-6-GRID (6개)</option>
+                    <option value="TABLE-COMPLIANCE">TABLE-COMPLIANCE (조견표)</option>
+                    <option value="TABLE-HR">TABLE-HR (인력표)</option>
+                    <option value="TABLE-REF">TABLE-REF (실적표)</option>
+                  </select>
+                </div>
+                <div class="form-group"><label>목차 분류 (Section_Path)</label><input type="text" id="s_Section_Path" class="input-text" /></div>
+                <div class="form-group"><label>RFP 요구번호 (RFP_Req_ID)</label><input type="text" id="s_RFP_Req_ID" class="input-text" /></div>
+                <div class="form-group full"><label>슬라이드 제목 (Slide_Title) *</label><input type="text" id="s_Slide_Title" class="input-text" /></div>
+                <div class="form-group full"><label>매핑 DB 코드 (Mapped_IDs)</label><input type="text" id="s_Mapped_IDs" class="input-text" /></div>
+                <div class="form-group full"><label>RFP 요약 (RFP_Req_Summary)</label><input type="text" id="s_RFP_Req_Summary" class="input-text" /></div>
+                <div class="form-group full"><label>맞춤 거버닝 (Gov_Override)</label><input type="text" id="s_Gov_Override" class="input-text" /></div>
+                <div class="form-group"><label>작도 지시서 (Designer_Layout_Spec)</label><input type="text" id="s_Designer_Layout_Spec" class="input-text" /></div>
+                <div class="form-group"><label>보완 메모 (Customized_Content)</label><input type="text" id="s_Customized_Content" class="input-text" /></div>
+              </div>
+              <div style="display:flex; justify-content:flex-end;"><button class="btn-run" onclick="saveSbRecord()">장표 저장 💾</button></div>
+            </div>
+
+            <!-- 하단 스크롤 유발 패널 제거 -> 우측 상시 도킹 [📦 결과물 보관함]과 실시간 미러링 (app.js 호환용 숨김 DOM 유지) -->
+            <div id="buildOutputList" style="display:none;" aria-hidden="true"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [TAB 9] 제출 전 최종 무결성 검사 -->
+      <section class="tab-pane" id="tab-final_check">
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header"><span class="panel-title">제출 전 최종 무결성 검사 (check_final.py)</span></div>
+            <div class="form-group" style="margin-top:4px;">
+              <label>Output_생성결과물 내 기존 PPTX 선택 검사</label>
+              <div style="display:flex; gap:8px;">
+                <select id="finalCheckTarget" class="input-select" style="flex:1;"></select>
+                <button class="btn-run" onclick="runFinalCheckSelected()">선택 파일 최종검사 실행 ▶</button>
+              </div>
+            </div>
+            <div class="drop-zone" id="finalCheckDropZone" style="margin-top:8px;" onclick="document.getElementById('ManualPptInput').click()">
+              <h4>수동 편집을 마친 외부 최종본(.pptx) 드래그 앤 드롭 검사</h4>
+              <p>파일을 끌어다 놓으면 Output 폴더에 등록됨과 동시에 즉시 최종 무결성 검사가 실행됩니다.</p>
+              <input type="file" id="ManualPptInput" accept=".pptx" style="display:none" onchange="uploadManualPptForCheck(this.files)" />
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">검사 대상 및 검증보고서 목록 (Output_생성결과물)</span>
+              <div style="display:flex; gap:6px;">
+                <button class="btn-outline" onclick="loadFinalCheckTab()">새로고침 ↻</button>
+                <button class="btn-outline" onclick="openFolder('output')">폴더 열기 ↗</button>
+              </div>
+            </div>
+            <div class="file-list-box" id="finalCheckFileList" style="max-height:380px;"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 하단 실시간 Python & 엑셀 임포터 에러/진행 로그창 (그대로 유지) -->
+    <footer class="console-dock">
+      <div class="console-header">
+        <span>● LIVE PYTHON & EXCEL IMPORTER LOG</span>
+        <button class="console-clear" onclick="clearConsole()">로그 지우기</button>
+      </div>
+      <div id="consoleOutput">6번[RFI·사전규격 3단계 검토] 및 7번[RFP 3단계 분석 & 반영] 파이프라인이 준비되었습니다.</div>
+    </footer>
+  </main>
+
+  <!-- 우측 상시 도킹 [Output_생성결과물] 보관함 서랍 (어느 탭에서나 상시 다운로드 가능) -->
+  <aside class="lh-dock collapsed" id="outDockPanel" aria-label="생성 결과물 보관함">
+    <div class="lh-dock-inner">
+      <div class="lh-header">
+        <div class="lh-title"><span class="lh-dot" style="background:#20C997;"></span><span>생성 결과물 보관함</span></div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="lh-close" onclick="refreshOutputDock()" title="목록 새로고침">↻</button>
+          <button type="button" class="lh-close" onclick="toggleOutputDock(false)" title="보관함 접기 (Ctrl+J)">접기 ⇥</button>
+        </div>
+      </div>
+
+      <div class="lh-context-bar" style="background:#14171D;">
+        <div class="lh-ctx-top">
+          <span>OUTPUT_생성결과물 실시간 연동</span>
+          <button type="button" class="out-folder-mini-btn" onclick="openFolder('output')">윈도우 폴더 열기 ↗</button>
+        </div>
+        <div class="lh-ctx-tip">6·7번 AI 추출본, 8번 제안서(.pptx), 9번 최종 검증보고서를 스크롤 없이 이곳에서 계속 내려받을 수 있습니다.</div>
+      </div>
+
+      <div class="lh-chips-wrap" id="outFilterChips">
+        <button type="button" class="lh-chip active" data-filter="all" onclick="setOutputDockFilter('all')">전체</button>
+        <button type="button" class="lh-chip" data-filter="pptx" onclick="setOutputDockFilter('pptx')">제안서 (.pptx)</button>
+        <button type="button" class="lh-chip" data-filter="extract" onclick="setOutputDockFilter('extract')">AI 추출본·엑셀</button>
+        <button type="button" class="lh-chip" data-filter="report" onclick="setOutputDockFilter('report')">검증보고서</button>
+      </div>
+
+      <div class="lh-body" id="outDockBody">
+        <div class="lh-empty">결과물 목록을 불러오는 중입니다...</div>
+      </div>
+
+      <div class="lh-foot">
+        <span>생성 완료 시 자동 팝업</span>
+        <span>Ctrl+J 열기/접기</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 2번·3번 탭 미리보기 이미지 클릭 시 원본 확대 라이트박스 -->
+  <div class="img-lightbox-backdrop" id="imgLightboxModal" onclick="closeImgLightbox()">
+    <div class="img-lightbox-box" onclick="event.stopPropagation()">
+      <div class="img-lightbox-bar">
+        <span id="imgLightboxCaption">원본 이미지 확대 보기</span>
+        <button type="button" class="lh-close" onclick="closeImgLightbox()">닫기 ✕ (ESC)</button>
+      </div>
+      <img id="imgLightboxTarget" src="" alt="원본 확대 미리보기" />
+    </div>
+  </div>
+
+  <!-- 제일 오른쪽 전용 도킹 스마트 가이드 사이드바 -->
+  <aside class="lh-dock" id="lhPanel" aria-label="우측 전용 스마트 가이드">
+    <div class="lh-dock-inner">
+      <div class="lh-header">
+        <div class="lh-title"><span class="lh-dot"></span><span>스마트 가이드 & 규격표</span></div>
+        <button type="button" class="lh-close" onclick="toggleLocalHelper(false)" title="패널 접기 (Ctrl+K)">접기 ⇥</button>
+      </div>
+
+      <div class="lh-context-bar">
+        <div class="lh-ctx-top">
+          <span id="lhCtxName">현재 화면: 0. 제안 스튜디오 홈</span>
+          <span>AUTO-SYNC</span>
+        </div>
+        <div class="lh-ctx-tip" id="lhCtxTip">파이프라인 카드를 클릭해 입출력 규격을 확인하거나 궁금한 키워드를 검색하세요.</div>
+      </div>
+
+      <div class="lh-search-box">
+        <input type="text" id="lhSearchInput" class="lh-input" placeholder="규격·오류 검색 (예: 명명 규칙, 개체 이름, 6분할)" oninput="handleLhSearch()" />
+        <button type="button" id="lhClearBtn" class="lh-clear-btn" onclick="clearLhSearch()">지우기</button>
+      </div>
+
+      <div class="lh-chips-wrap" id="lhChipsBox"></div>
+      <div class="lh-body" id="lhResultBody"></div>
+
+      <div class="lh-foot">
+        <span>100% Offline Built-in</span>
+        <span>Ctrl+K 열기/접기</span>
+      </div>
+    </div>
+  </aside>
+
+  <script src="/static/app.js?v=0.2"></script>
+
+  <script src="/static/inline_ui_1.js?v=0.2"></script>
+
+  <script src="/static/inline_ui_2.js?v=0.2"></script>
+</body>
+</html>

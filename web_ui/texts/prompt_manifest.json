@@ -1,0 +1,23 @@
+{
+  "1": {
+    "badge": "STEP 1 지시문",
+    "title": "요구사항 매핑 점검 및 진짜 신규기능만 분리",
+    "guide": "AI가 첫 턴부터 무거운 엑셀을 굽다가 멈추지 않도록, 기존 코드 강제 배정 원칙을 심고 신규 기능 유무만 먼저 브리핑받습니다.",
+    "file": "/static/texts/prompts/rfp_step1_mapping.md"
+  },
+  "2": {
+    "badge": "STEP 2 지시문",
+    "title": "[RFP_요구사항] 조견표 화면 코드블록(TSV) 출력",
+    "guide": "1단계 확인이 끝났다면 이 프롬프트를 복사해 넣으세요. 파이썬 엑셀 생성 없이 6열 조견표가 화면 코드블록에 빠르게 출력됩니다.",
+    "file": "/static/texts/prompts/rfp_step2_requirements_tsv.md"
+  },
+  "3": {
+    "badge": "STEP 3 지시문",
+    "title": "[스토리보드_생성] 장표 매핑표 화면 코드블록(TSV) 출력",
+    "guide": "마지막 3단계입니다. 부가 열(거버닝 등) 없이 핵심 7열만 코드블록으로 받아 우측 3단계 칸에 붙여넣으면 끝납니다.",
+    "file": "/static/texts/prompts/rfp_step3_storyboard_tsv.md"
+  },
+  "step1_excel_followup_file": "/static/texts/prompts/rfp_step1_excel_followup.md",
+  "rfi_step1_template_file": "/static/texts/prompts/rfi_step1_risk_review.md",
+  "rfi_sample_tsv_file": "/static/texts/rfi_sample_demo.tsv"
+}

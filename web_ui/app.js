@@ -1354,6 +1354,7 @@ document.querySelectorAll('.nav-item').forEach(item => {
       if (tabKey === 'rfp_ai') loadDbTable('rfp');
       if (tabKey === 'build_ppt') loadBuildTab();
       if (tabKey === 'final_check') loadFinalCheckTab();
+      if (tabKey === 'compliance_db') loadComplianceTab();
     }
   });
 });
@@ -1363,3 +1364,407 @@ bindDropZone('uiDropZone', handleUiAssetUpload);
 bindDropZone('aiResultExcelDropZone', handleAiResultExcelUpload);
 bindDropZone('finalCheckDropZone', uploadManualPptForCheck);
 loadStatus();
+
+// =========================================================================
+// [10번 탭] 보안 컴플라이언스 DB 네이티브 컨트롤러 (v0.1 - iframe 미사용 통합본)
+// =========================================================================
+let compMeta = { domains: [], product_tags: [], total_count: 0, direct_count: 0, similar_count: 0 };
+let compActiveDomains = new Set();
+let compActiveProducts = new Set();
+let compItems = [];
+let compCheckedIds = new Set();
+let compSelectedItem = null;
+let compIsEditing = false;
+let compSearchTimer = null;
+
+function escCompHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function loadComplianceTab() {
+  try {
+    const res = await fetch('/api/compliance/meta');
+    if (!res.ok) throw new Error('컴플라이언스 API 응답 오류 (' + res.status + ')');
+    compMeta = await res.json();
+
+    const totalEl = document.getElementById('compTotalStat');
+    const brkEl = document.getElementById('compBreakdownStat');
+    if (totalEl) totalEl.innerText = compMeta.total_count ?? 0;
+    if (brkEl) brkEl.innerText = `직접근거 ${compMeta.direct_count ?? 0} · (유사) ${compMeta.similar_count ?? 0}`;
+
+    renderCompFilterChips();
+    populateCompDomainSelect();
+    await runCompSearch();
+  } catch (err) {
+    logMessage(`[컴플라이언스 DB 로드 실패] ${err.message}`);
+    const tbody = document.getElementById('compTableBody');
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:28px; color:#E03131;">백엔드 /api/compliance 연결 실패: app.py가 최신 통합본으로 교체되었고 서버가 재시작되었는지 확인해 주세요.</td></tr>`;
+    }
+  }
+}
+
+function populateCompDomainSelect() {
+  const sel = document.getElementById('ce_domain');
+  if (!sel) return;
+  sel.innerHTML = (compMeta.domains || []).map(d => `<option value="${escCompHtml(d)}">${escCompHtml(d)}</option>`).join('');
+}
+
+function renderCompFilterChips() {
+  const domBox = document.getElementById('compDomainChips');
+  if (domBox) {
+    domBox.innerHTML = '<span class="comp-chip-lbl">분야별</span>';
+    (compMeta.domains || []).forEach(dom => {
+      const span = document.createElement('span');
+      span.className = 'comp-chip' + (compActiveDomains.has(dom) ? ' active' : '');
+      span.innerText = dom;
+      span.onclick = () => {
+        compActiveDomains.has(dom) ? compActiveDomains.delete(dom) : compActiveDomains.add(dom);
+        renderCompFilterChips();
+        runCompSearch();
+      };
+      domBox.appendChild(span);
+    });
+  }
+
+  const prodBox = document.getElementById('compProductChips');
+  if (prodBox) {
+    prodBox.innerHTML = '<span class="comp-chip-lbl">제품군</span>';
+    (compMeta.product_tags || []).forEach(pt => {
+      const span = document.createElement('span');
+      span.className = 'comp-chip' + (compActiveProducts.has(pt) ? ' active' : '');
+      span.innerText = pt;
+      span.onclick = () => {
+        compActiveProducts.has(pt) ? compActiveProducts.delete(pt) : compActiveProducts.add(pt);
+        renderCompFilterChips();
+        runCompSearch();
+      };
+      prodBox.appendChild(span);
+    });
+  }
+}
+
+function debouncedCompSearch() {
+  clearTimeout(compSearchTimer);
+  compSearchTimer = setTimeout(runCompSearch, 140);
+}
+
+function resetCompFilters() {
+  const inp = document.getElementById('compSearchInput');
+  const chk = document.getElementById('compIncludeSimilarChk');
+  if (inp) inp.value = '';
+  if (chk) chk.checked = true;
+  compActiveDomains.clear();
+  compActiveProducts.clear();
+  renderCompFilterChips();
+  runCompSearch();
+}
+
+async function runCompSearch() {
+  const q = (document.getElementById('compSearchInput')?.value || '').trim();
+  const incSim = document.getElementById('compIncludeSimilarChk')?.checked !== false;
+  const params = new URLSearchParams({
+    q,
+    domains: Array.from(compActiveDomains).join(','),
+    products: Array.from(compActiveProducts).join(','),
+    include_similar: incSim
+  });
+
+  const res = await fetch(`/api/compliance/search?${params.toString()}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  compItems = data.items || [];
+
+  const cntEl = document.getElementById('compResultCount');
+  if (cntEl) cntEl.innerText = compItems.length;
+
+  renderCompTable();
+  if (compItems.length > 0 && (!compSelectedItem || !compItems.find(x => x.comp_id === compSelectedItem.comp_id))) {
+    selectCompItem(compItems[0].comp_id);
+  } else if (compItems.length === 0 && !compIsEditing) {
+    compSelectedItem = null;
+    renderCompDetailView();
+  }
+}
+
+function renderCompTable() {
+  const tbody = document.getElementById('compTableBody');
+  if (!tbody) return;
+
+  if (!compItems.length) {
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:34px 14px; color:#8B95A1;">표시할 조항이 없습니다. 상단 <strong>[+ 신규 조항 수동등록]</strong> 또는 4단계 시드 JSON 적재 / <strong>[⚡ 로컬 PDF 전수 색인]</strong>을 실행해 주세요.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = compItems.map(it => {
+    const isSel = compSelectedItem && compSelectedItem.comp_id === it.comp_id;
+    const isSim = it.match_type === '(유사)';
+    const checked = compCheckedIds.has(it.comp_id) ? 'checked' : '';
+    const badgeHtml = isSim
+      ? `<span class="comp-badge-similar">(유사)</span>`
+      : `<span class="comp-badge-direct">직접근거</span>`;
+
+    return `
+      <tr class="${isSel ? 'comp-active-row' : ''}" onclick="selectCompItem('${escCompHtml(it.comp_id)}')">
+        <td style="text-align:center;" onclick="event.stopPropagation()">
+          <input type="checkbox" ${checked} onchange="toggleCompCheck('${escCompHtml(it.comp_id)}', this.checked)" />
+        </td>
+        <td>
+          ${badgeHtml}
+          <div style="margin-top:4px;"><span class="code-badge">${escCompHtml(it.control_code || '-')}</span></div>
+        </td>
+        <td>
+          <strong style="font-size:12.5px;">${escCompHtml(it.title || '')}</strong>
+          <div style="font-size:11px; color:#6B7684; margin-top:3px;">${escCompHtml(it.source_line || '')}</div>
+        </td>
+        <td style="font-size:11px; color:#4E5968;">${escCompHtml((it.product_tags || []).join(', ') || '-')}</td>
+      </tr>`;
+  }).join('');
+}
+
+function toggleCompCheck(compId, checked) {
+  if (checked) compCheckedIds.add(compId);
+  else compCheckedIds.delete(compId);
+}
+
+function toggleCompSelectAll(checked) {
+  compItems.forEach(it => {
+    if (checked) compCheckedIds.add(it.comp_id);
+    else compCheckedIds.delete(it.comp_id);
+  });
+  renderCompTable();
+}
+
+function selectCompItem(compId) {
+  const found = compItems.find(x => x.comp_id === compId);
+  if (!found) return;
+  compSelectedItem = found;
+  compIsEditing = false;
+  renderCompTable();
+  renderCompDetailView();
+}
+
+function renderCompDetailView() {
+  const readBox = document.getElementById('compReadView');
+  const editBox = document.getElementById('compEditView');
+  if (!readBox || !editBox) return;
+
+  if (compIsEditing) {
+    readBox.style.display = 'none';
+    editBox.style.display = 'flex';
+    return;
+  }
+
+  readBox.style.display = 'flex';
+  editBox.style.display = 'none';
+
+  if (!compSelectedItem) {
+    readBox.innerHTML = `<div style="text-align:center; padding:42px 16px; color:#8B95A1; font-size:13px;">좌측 목록에서 조항을 선택하거나 상단 <strong>[+ 신규 조항 수동등록]</strong> 버튼을 눌러 추가하세요.</div>`;
+    return;
+  }
+
+  const it = compSelectedItem;
+  const isSim = it.match_type === '(유사)';
+  const badgeHtml = isSim
+    ? `<span class="comp-badge-similar">(유사)</span>`
+    : `<span class="comp-badge-direct">직접근거</span>`;
+
+  readBox.innerHTML = `
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      ${badgeHtml}
+      <span class="code-badge" style="font-size:12.5px;">${escCompHtml(it.control_code)}</span>
+      <strong style="font-size:15px; color:#191F28;">${escCompHtml(it.title)}</strong>
+    </div>
+    <div style="font-size:12px; color:#4E5968;">
+      분류: <strong>${escCompHtml(it.domain || '-')}</strong> &nbsp;|&nbsp;
+      제품군: <strong>${escCompHtml((it.product_tags || []).join(', ') || '-')}</strong> &nbsp;|&nbsp;
+      고유ID: <code>${escCompHtml(it.comp_id)}</code>
+    </div>
+    <div>
+      <div style="font-size:11.5px; font-weight:700; color:#4E5968; margin-bottom:5px;">조항 원문 (요약·변형 없는 무수정 원문)</div>
+      <div class="comp-verbatim-box">${escCompHtml(it.verbatim_text)}</div>
+    </div>
+    <div>
+      <div style="font-size:11.5px; font-weight:700; color:#4E5968; margin-bottom:5px;">💡 실무 분석 및 대외 안내 포인트</div>
+      <div class="comp-analysis-box">${escCompHtml(it.analysis_point || '등록된 실무 해석 의견이 없습니다. 우측 상단 [✏️ 편집]을 눌러 추가할 수 있습니다.')}</div>
+    </div>
+    <div>
+      <div style="font-size:11.5px; font-weight:700; color:#4E5968; margin-bottom:5px;">단일 행 출처 (확장자 제외 규격)</div>
+      <div class="comp-source-box">${escCompHtml(it.source_line)}</div>
+    </div>
+  `;
+}
+
+function fillCompEditForm(it) {
+  populateCompDomainSelect();
+  document.getElementById('ce_comp_id').value = it.comp_id || '';
+  document.getElementById('ce_control_code').value = it.control_code || '';
+  document.getElementById('ce_match_type').value = it.match_type === '(유사)' ? '(유사)' : '직접근거';
+  document.getElementById('ce_title').value = it.title || '';
+  document.getElementById('ce_domain').value = it.domain || (compMeta.domains[0] || '');
+  document.getElementById('ce_product_tags').value = (it.product_tags || []).join(', ');
+  document.getElementById('ce_verbatim_text').value = it.verbatim_text || '';
+  document.getElementById('ce_analysis_point').value = it.analysis_point || '';
+  document.getElementById('ce_doc_name').value = it.doc_name || '';
+  document.getElementById('ce_pub_ym').value = it.pub_ym || '';
+  document.getElementById('ce_page').value = it.page || '';
+  document.getElementById('ce_section').value = it.section || '';
+  document.getElementById('ce_source_line').value = it.source_line || '';
+  const delBtn = document.getElementById('ceDeleteBtn');
+  if (delBtn) delBtn.style.visibility = it.comp_id ? 'visible' : 'hidden';
+}
+
+function toggleCompEditMode() {
+  if (!compSelectedItem) return openNewCompForm();
+  compIsEditing = !compIsEditing;
+  if (compIsEditing) fillCompEditForm(compSelectedItem);
+  renderCompDetailView();
+}
+
+function openNewCompForm() {
+  compIsEditing = true;
+  fillCompEditForm({
+    comp_id: '',
+    control_code: '',
+    match_type: '직접근거',
+    title: '',
+    domain: compMeta.domains[0] || '① 공공 망분리·N2SF',
+    product_tags: ['망연계(SecureGate)'],
+    verbatim_text: '',
+    analysis_point: '',
+    doc_name: '',
+    pub_ym: '',
+    page: '',
+    section: '',
+    source_line: ''
+  });
+  renderCompDetailView();
+}
+
+function cancelCompEdit() {
+  compIsEditing = false;
+  renderCompDetailView();
+}
+
+async function saveCompRecord() {
+  const payload = {
+    comp_id: document.getElementById('ce_comp_id').value.trim(),
+    control_code: document.getElementById('ce_control_code').value.trim(),
+    match_type: document.getElementById('ce_match_type').value,
+    title: document.getElementById('ce_title').value.trim(),
+    domain: document.getElementById('ce_domain').value,
+    product_tags: document.getElementById('ce_product_tags').value.split(',').map(s => s.trim()).filter(Boolean),
+    verbatim_text: document.getElementById('ce_verbatim_text').value,
+    analysis_point: document.getElementById('ce_analysis_point').value,
+    doc_name: document.getElementById('ce_doc_name').value.trim(),
+    pub_ym: document.getElementById('ce_pub_ym').value.trim(),
+    page: document.getElementById('ce_page').value.trim(),
+    section: document.getElementById('ce_section').value.trim(),
+    source_line: document.getElementById('ce_source_line').value.trim()
+  };
+
+  if (!payload.control_code || !payload.title || !payload.verbatim_text.trim()) {
+    return alert('조항 코드, 제목, 조항 원문은 필수 입력 항목입니다.');
+  }
+
+  const res = await fetch('/api/compliance/item', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const out = await res.json();
+  if (!res.ok) return alert(out.detail || '컴플라이언스 저장 실패');
+
+  compSelectedItem = out.item;
+  compIsEditing = false;
+  logMessage(`[컴플라이언스 저장 완료] [${out.item.control_code}] ${out.item.title}`);
+  await loadComplianceTab();
+}
+
+async function deleteCompRecord() {
+  const cid = document.getElementById('ce_comp_id').value.trim();
+  if (!cid) return;
+  if (!confirm(`[${cid}] 조항을 마스터 DB에서 삭제하시겠습니까?`)) return;
+
+  const res = await fetch(`/api/compliance/item/${encodeURIComponent(cid)}`, { method: 'DELETE' });
+  if (!res.ok) return alert('삭제 실패');
+
+  logMessage(`[컴플라이언스 삭제 완료] ${cid}`);
+  compSelectedItem = null;
+  compIsEditing = false;
+  await loadComplianceTab();
+}
+
+async function copyCompClipboard(withAnalysis) {
+  if (!compSelectedItem) return alert('먼저 복사할 조항을 선택해 주세요.');
+  const it = compSelectedItem;
+  const prefix = it.match_type === '(유사)' ? '(유사) ' : '';
+  const lines = [
+    `[${prefix}${it.control_code}] ${it.title}`,
+    it.verbatim_text
+  ];
+  if (withAnalysis && it.analysis_point) {
+    lines.push(`- 실무 해석: ${it.analysis_point}`);
+  }
+  lines.push(it.source_line);
+  await navigator.clipboard.writeText(lines.join('\n'));
+  logMessage(`[복사 완료] [${it.control_code}] 원문 및 한 줄 출처가 클립보드에 복사되었습니다.`);
+}
+
+async function downloadCompNotionMd() {
+  const payload = {
+    comp_ids: compCheckedIds.size > 0 ? Array.from(compCheckedIds) : null,
+    keyword: (document.getElementById('compSearchInput')?.value || '').trim(),
+    domains: compActiveDomains.size > 0 ? Array.from(compActiveDomains) : null,
+    products: compActiveProducts.size > 0 ? Array.from(compActiveProducts) : null,
+    include_similar: document.getElementById('compIncludeSimilarChk')?.checked !== false,
+    doc_title: '보안 컴플라이언스 근거 정리',
+    version: 'v0.1'
+  };
+
+  const res = await fetch('/api/compliance/export-md', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) return alert('마크다운 내보내기에 실패했습니다.');
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'compliance_notion_export_v0.1.md';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  logMessage(`[노션용 .md 다운로드 완료] compliance_notion_export_v0.1.md`);
+}
+
+async function runLocalCompReindex() {
+  const consoleEl = document.getElementById('consoleOutput');
+  consoleEl.innerText = '[SYSTEM] 로컬 보안 컴플라이언스 PDF 전수 색인(v0.2)을 시작합니다...\n';
+  try {
+    const res = await fetch('/api/compliance/reindex-stream', { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json();
+      logMessage(`[색인 실행 실패] ${err.detail || res.statusText}`);
+      return;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      consoleEl.innerText += decoder.decode(value, { stream: true });
+      consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
+    await loadComplianceTab();
+  } catch (e) {
+    logMessage(`[색인 오류] ${e.message}`);
+  }
+}

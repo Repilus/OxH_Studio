@@ -8,6 +8,45 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   
   <link rel="stylesheet" href="/static/style.css?v=0.2">
+
+  <style id="oxh-comp-native-style">
+    /* [TAB 10] 보안 컴플라이언스 DB 전용 스코프 스타일 (기존 style.css 100% 호환) */
+    #tab-compliance_db .comp-chip-bar { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+    #tab-compliance_db .comp-chip-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    #tab-compliance_db .comp-chip-lbl { font-size:11.5px; font-weight:700; color:#4E5968; min-width:54px; }
+    #tab-compliance_db .comp-chip {
+      padding:4px 11px; border-radius:999px; font-size:12px; font-weight:600;
+      background:#F2F4F6; border:1px solid #D1D6DB; color:#4E5968; cursor:pointer; user-select:none;
+      transition:all 0.12s ease;
+    }
+    #tab-compliance_db .comp-chip:hover { border-color:#8B95A1; color:#191F28; }
+    #tab-compliance_db .comp-chip.active {
+      background:#191C22; border-color:#191C22; color:#FFD400; font-weight:700;
+    }
+    #tab-compliance_db .comp-badge-direct {
+      display:inline-block; padding:2px 7px; border-radius:5px; font-size:11px; font-weight:700;
+      background:#E6FCF5; color:#0CA678; border:1px solid #96F2D7;
+    }
+    #tab-compliance_db .comp-badge-similar {
+      display:inline-block; padding:2px 7px; border-radius:5px; font-size:11px; font-weight:700;
+      background:#EDF2FF; color:#3B5BDB; border:1px solid #BAC8FF;
+    }
+    #tab-compliance_db .comp-verbatim-box {
+      background:#F8F9FA; border-left:4px solid #191C22; border-radius:6px;
+      padding:13px 15px; white-space:pre-wrap; line-height:1.65; font-size:13px; color:#191F28;
+      border-top:1px solid #E5E8EB; border-right:1px solid #E5E8EB; border-bottom:1px solid #E5E8EB;
+    }
+    #tab-compliance_db .comp-analysis-box {
+      background:#FFFDF2; border-left:4px solid #FFD400; border-radius:6px;
+      padding:11px 14px; white-space:pre-wrap; line-height:1.55; font-size:12.5px; color:#333D4B;
+      border-top:1px solid #F3E6A8; border-right:1px solid #F3E6A8; border-bottom:1px solid #F3E6A8;
+    }
+    #tab-compliance_db .comp-source-box {
+      background:#191C22; color:#FFD400; border-radius:6px; padding:9px 13px;
+      font-family:"Consolas", "Pretendard", monospace; font-size:12px; word-break:break-all;
+    }
+    #tab-compliance_db tr.comp-active-row { background:#FFF9DB !important; }
+  </style>
 </head>
 <body>
 
@@ -23,7 +62,7 @@
         <div class="oxh-brand-eng">Engineered by odt.</div>
       </div>
     </div>
-    <div class="nav-section-title">WORKFLOW PIPELINE (0~9)</div>
+    <div class="nav-section-title">WORKFLOW PIPELINE (0~10)</div>
     <ul class="nav-list" id="menuList">
       <li class="nav-item active" data-tab="main"><span>0. 제안 스튜디오 홈</span><span class="step-badge">MAIN</span></li>
       <li class="nav-item" data-tab="feature_db"><span>1. 기능 ID DB 관리</span><span class="step-badge">FLOW 1</span></li>
@@ -35,6 +74,7 @@
       <li class="nav-item" data-tab="rfp_ai"><span>7. RFP 3단계 분석 & 반영</span><span class="step-badge">FLOW 7</span></li>
       <li class="nav-item" data-tab="build_ppt"><span>8. 제안서 자동 생성 (빌드)</span><span class="step-badge">FLOW 8</span></li>
       <li class="nav-item" data-tab="final_check"><span>9. 제출 전 최종 무결성 검사</span><span class="step-badge">FLOW 9</span></li>
+      <li class="nav-item" data-tab="compliance_db"><span>10. 보안 컴플라이언스 DB</span><span class="step-badge">FLOW 10</span></li>
     </ul>
     <div class="sidebar-footer">Excel All-in-One Sync Ready</div>
   </aside>
@@ -43,7 +83,7 @@
     <header class="topbar">
       <div class="topbar-title" id="currentTabTitle">0. 제안 스튜디오 홈</div>
       <div style="display:flex; align-items:center; gap:8px;">
-        <div class="status-pill" id="serverStatus">ALL 10 MODULES READY</div>
+        <div class="status-pill" id="serverStatus">ALL 11 MODULES READY</div>
         <button type="button" class="lh-top-toggle" id="outDockToggleBtn" onclick="toggleOutputDock()">
           <span>📦 결과물 보관함</span>
           <span class="out-cnt-badge" id="outTopCount">0</span>
@@ -221,6 +261,12 @@
               <div class="th-asset-icon">🏆</div>
               <strong>5. 사업 실적</strong>
               <span>공공·금융 등 유사 레퍼런스 등록</span>
+            </div>
+
+            <div class="th-asset-card" onclick="switchTab('compliance_db')">
+              <div class="th-asset-icon">🔒</div>
+              <strong>10. 컴플라이언스 DB</strong>
+              <span>법령·가이드 원문 및 1줄 출처 검색</span>
             </div>
           </div>
         </div>
@@ -1101,6 +1147,154 @@
           </div>
         </div>
       </section>
+
+      <!-- [TAB 10] 보안 컴플라이언스 DB (네이티브 통합 v0.1) -->
+      <section class="tab-pane" id="tab-compliance_db">
+        <!-- 상단 검색 & 필터 패널 -->
+        <div class="panel" style="margin-bottom:14px;">
+          <div class="panel-header">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span class="panel-title">🔒 보안 컴플라이언스 마스터 DB (<span id="compTotalStat">0</span>건)</span>
+              <span class="status-ok" id="compBreakdownStat">직접근거 0 · (유사) 0</span>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn-outline" onclick="openFolder('compliance_raw')">원본 PDF 폴더 열기 ↗</button>
+              <button type="button" class="btn-outline" onclick="runLocalCompReindex()">⚡ 로컬 PDF 전수 색인 (v0.2) ▶</button>
+              <button type="button" class="btn-outline" onclick="openNewCompForm()">+ 신규 조항 수동등록</button>
+              <button type="button" class="btn-run" onclick="downloadCompNotionMd()">📥 선택·필터 노션용 .md 다운로드</button>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="text" id="compSearchInput" class="input-text" style="flex:1; min-width:260px;"
+                   placeholder="조항 코드(N2SF, AC-04, 제15조, 1.2.1), 키워드(KCMVP, 망연계, CDS, 패스워드), 문서명 즉시 검색..."
+                   oninput="debouncedCompSearch()" />
+            <label style="font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input type="checkbox" id="compIncludeSimilarChk" checked onchange="runCompSearch()" />
+              <span><code>(유사)</code> 사례 포함</span>
+            </label>
+            <button type="button" class="btn-outline" onclick="resetCompFilters()">필터 초기화</button>
+          </div>
+
+          <div class="comp-chip-bar">
+            <div class="comp-chip-row" id="compDomainChips">
+              <span class="comp-chip-lbl">분야별</span>
+            </div>
+            <div class="comp-chip-row" id="compProductChips">
+              <span class="comp-chip-lbl">제품군</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 좌우 분할: 좌측 검색 목록 / 우측 원문 뷰어 & 편집기 -->
+        <div class="db-split" style="grid-template-columns: 0.95fr 1.25fr;">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">검색 결과 (<span id="compResultCount">0</span>건)</span>
+              <label style="font-size:12px; display:flex; align-items:center; gap:5px; cursor:pointer;">
+                <input type="checkbox" id="compSelectAllChk" onchange="toggleCompSelectAll(this.checked)" />
+                <span>검색결과 전체 선택 (.md 추출용)</span>
+              </label>
+            </div>
+            <div class="table-wrap" style="max-height:540px;">
+              <table class="db-table">
+                <thead>
+                  <tr>
+                    <th style="width:34px; text-align:center;">선택</th>
+                    <th style="width:92px;">구분 / 코드</th>
+                    <th>조항·통제 항목명 / 출처 문서</th>
+                    <th style="width:110px;">적용 제품군</th>
+                  </tr>
+                </thead>
+                <tbody id="compTableBody">
+                  <tr><td colspan="4" style="text-align:center; padding:32px; color:#8B95A1;">데이터를 불러오는 중입니다...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title" id="compDetailHeaderTitle">조항 원문 · 실무 해석 상세 뷰어</span>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn-outline" onclick="copyCompClipboard(false)">📋 원문 + 1줄 출처 복사</button>
+                <button type="button" class="btn-outline" onclick="copyCompClipboard(true)">📋 원문 + 해설 + 출처 복사</button>
+                <button type="button" class="btn-outline" id="compEditToggleBtn" onclick="toggleCompEditMode()">✏️ 편집</button>
+              </div>
+            </div>
+
+            <!-- 읽기 전용 상세 뷰 -->
+            <div id="compReadView" style="display:flex; flex-direction:column; gap:12px;">
+              <div style="text-align:center; padding:42px 16px; color:#8B95A1; font-size:13px;">
+                좌측 목록에서 조항을 클릭하면 요약·변형 없는 원문과 한 줄 출처가 이곳에 표시됩니다.<br/>
+                (상단 <strong>[+ 신규 조항 수동등록]</strong> 또는 <strong>[⚡ 로컬 PDF 전수 색인]</strong>으로 데이터를 채울 수 있습니다.)
+              </div>
+            </div>
+
+            <!-- 편집 / 신규 등록 폼 (평소 숨김) -->
+            <div id="compEditView" style="display:none; flex-direction:column; gap:10px;">
+              <input type="hidden" id="ce_comp_id" />
+              <div class="form-grid">
+                <div class="form-group">
+                  <label>조항·통제 코드 (원문 그대로) *</label>
+                  <input type="text" id="ce_control_code" class="input-text" placeholder="예: AC-04, 제15조, 1.2.1" />
+                </div>
+                <div class="form-group">
+                  <label>근거 구분 *</label>
+                  <select id="ce_match_type" class="input-select">
+                    <option value="직접근거">직접근거</option>
+                    <option value="(유사)">(유사)</option>
+                  </select>
+                </div>
+                <div class="form-group full">
+                  <label>항목 제목 *</label>
+                  <input type="text" id="ce_title" class="input-text" placeholder="예: 도메인 간 자료전송 보안통제" />
+                </div>
+                <div class="form-group">
+                  <label>분류 도메인</label>
+                  <select id="ce_domain" class="input-select"></select>
+                </div>
+                <div class="form-group">
+                  <label>적용 제품군 (쉼표 구분)</label>
+                  <input type="text" id="ce_product_tags" class="input-text" placeholder="망연계(SecureGate), CDS, 패스워드(PassGuard)" />
+                </div>
+                <div class="form-group full">
+                  <label>조항 원문 (요약·임의 수정 금지) *</label>
+                  <textarea id="ce_verbatim_text" class="input-area" style="min-height:120px;"></textarea>
+                </div>
+                <div class="form-group full">
+                  <label>실무 분석 및 대외 안내 포인트</label>
+                  <textarea id="ce_analysis_point" class="input-area" style="min-height:68px;"></textarea>
+                </div>
+                <div class="form-group">
+                  <label>문서명 (확장자 제외)</label>
+                  <input type="text" id="ce_doc_name" class="input-text" placeholder="국가 망 보안체계 보안 가이드라인 1.0" />
+                </div>
+                <div class="form-group">
+                  <label>발행 년월 / 페이지 / 장·절</label>
+                  <div style="display:grid; grid-template-columns:1fr 0.8fr 1.3fr; gap:5px;">
+                    <input type="text" id="ce_pub_ym" class="input-text" placeholder="2025.01" />
+                    <input type="text" id="ce_page" class="input-text" placeholder="42" />
+                    <input type="text" id="ce_section" class="input-text" placeholder="제3장 통제항목" />
+                  </div>
+                </div>
+                <div class="form-group full">
+                  <label>단일 행 출처 (비워두면 위 정보로 자동 생성)</label>
+                  <input type="text" id="ce_source_line" class="input-text" placeholder="출처: 보안 컴플라이언스 정리 / 문서명 (YYYY.MM) / p.XX (장·절)" />
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
+                <button type="button" class="btn-danger" id="ceDeleteBtn" onclick="deleteCompRecord()">조항 삭제</button>
+                <div style="display:flex; gap:8px;">
+                  <button type="button" class="btn-outline" onclick="cancelCompEdit()">취소</button>
+                  <button type="button" class="btn-run" onclick="saveCompRecord()">마스터 JSON에 저장 💾</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </div>
 
     <!-- 하단 실시간 Python & 엑셀 임포터 에러/진행 로그창 (그대로 유지) -->
@@ -1192,10 +1386,21 @@
     </div>
   </aside>
 
-  <script src="/static/app.js?v=0.2"></script>
+  <script src="/static/app.js?v=0.3"></script>
 
   <script src="/static/inline_ui_1.js?v=0.2"></script>
 
   <script src="/static/inline_ui_2.js?v=0.2"></script>
+  <script>
+    window.addEventListener('load', function () {
+      if (typeof LH_CTX_MAP === 'object' && LH_CTX_MAP) {
+        LH_CTX_MAP.compliance_db = {
+          name: '10. 보안 컴플라이언스 DB',
+          tip: '보안 컴플라이언스 조항 원문과 1줄 출처를 초고속 검색·복사하고 노션용 .md로 내보냅니다.',
+          chips: []
+        };
+      }
+    });
+  </script>
 </body>
 </html>

@@ -1,14 +1,25 @@
+# -*- coding: utf-8 -*-
+"""
+OxH Studio · Engineered by odt.
+File: app_v0.2.py (app.py 통째 교체본 — 네이티브 [10. 보안 컴플라이언스 DB] 통합 + 캐시 방지 + 파일명 자동탐색)
+Version: v0.2
+"""
+
+import asyncio
+import importlib.util as _ilu
 import os
-import sys
 import shutil
 import subprocess
+import sys
+from datetime import datetime
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 from urllib.parse import quote
-from typing import Optional, Dict, Any, List
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse, PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import db_manager
 from workspace_resolver import (
@@ -26,8 +37,12 @@ CODE_DIR = get_code_dir()
 WORKSPACE_DIR = ensure_workspace_subdirs(get_workspace_dir(CODE_DIR))
 BASE_DIR = CODE_DIR  # 하위 호환용 별칭 (코드·web_ui·README 기준)
 
+os.environ.setdefault("OXH_DATA_DIR", str(WORKSPACE_DIR))
+
 TARGET_DIRS = get_target_dirs(CODE_DIR, WORKSPACE_DIR)
 TARGET_DIRS["scripts"].mkdir(parents=True, exist_ok=True)
+COMPLIANCE_RAW_DIR = WORKSPACE_DIR / "04_컴플라이언스_원본"
+COMPLIANCE_RAW_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_SCRIPTS = {
     "export_diagrams_com.py",
@@ -38,6 +53,7 @@ ALLOWED_SCRIPTS = {
     "auto_seed_func_db.py",
     "harvest_spec_skeleton.py",
     "export_ref_excel.py",
+    "build_compliance_index_v0.2.py",
 }
 
 WEB_UI_DIR = BASE_DIR / "web_ui"
@@ -47,6 +63,195 @@ app.mount("/static", StaticFiles(directory=str(WEB_UI_DIR)), name="static")
 app.mount("/assets-preview", StaticFiles(directory=str(TARGET_DIRS["auto_images"])), name="assets_preview")
 
 
+# =====================================================================
+# [10. 보안 컴플라이언스 DB] 매니저 자동 탐색 & 내장 API (별도 router 파일 불필요)
+# =====================================================================
+def _load_compliance_manager_instance():
+    """다운로드 시 파일명 뒤에 _v0.1, _2, (1) 등이 붙어도 자동으로 최신 모듈을 찾아 로드합니다."""
+    candidates = sorted(
+        list(CODE_DIR.glob("compliance_manager*.py")),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if not candidates:
+        return None, None
+    target = candidates[0]
+    spec = _ilu.spec_from_file_location("compliance_manager_mod", str(target))
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod, mod.ComplianceManager(data_root=str(WORKSPACE_DIR))
+
+
+_cm_mod, _comp_mgr = _load_compliance_manager_instance()
+
+
+def _get_comp_mgr():
+    global _cm_mod, _comp_mgr
+    if _comp_mgr is None:
+        _cm_mod, _comp_mgr = _load_compliance_manager_instance()
+    if _comp_mgr is None:
+        raise HTTPException(
+            status_code=500,
+            detail="compliance_manager_v0.1.py 파일이 OxH Studio 루트 폴더에 없습니다.",
+        )
+    return _cm_mod, _comp_mgr
+
+
+class ComplianceUpsertRequest(BaseModel):
+    comp_id: Optional[str] = ""
+    control_code: str = Field(..., description="원문 조항/통제 코드")
+    title: str = Field(..., description="조항 또는 통제 항목명")
+    domain: str = Field(default="① 공공 망분리·N2SF")
+    product_tags: List[str] = Field(default_factory=list)
+    match_type: str = Field(default="직접근거")
+    verbatim_text: str = Field(..., description="요약·변형 없는 원문")
+    analysis_point: Optional[str] = Field(default="")
+    location: Optional[str] = Field(default="보안 컴플라이언스 정리")
+    doc_name: Optional[str] = Field(default="")
+    pub_ym: Optional[str] = Field(default="")
+    page: Optional[str] = Field(default="")
+    section: Optional[str] = Field(default="")
+    source_line: Optional[str] = Field(default="")
+
+
+class ExportMarkdownRequest(BaseModel):
+    comp_ids: Optional[List[str]] = None
+    keyword: Optional[str] = ""
+    domains: Optional[List[str]] = None
+    products: Optional[List[str]] = None
+    include_similar: bool = True
+    doc_title: str = "보안 컴플라이언스 근거 정리"
+    version: str = "v0.1"
+
+
+@app.get("/api/compliance/meta")
+async def api_compliance_meta():
+    cm_mod, mgr = _get_comp_mgr()
+    items = mgr.load_items()
+    direct_cnt = sum(1 for x in items if x.get("match_type") != "(유사)")
+    return {
+        "version": "v0.2",
+        "db_path": str(mgr.db_path),
+        "pdf_dir": str(mgr.data_dir),
+        "total_count": len(items),
+        "direct_count": direct_cnt,
+        "similar_count": len(items) - direct_cnt,
+        "domains": cm_mod.COMPLIANCE_DOMAINS,
+        "product_tags": cm_mod.PRODUCT_TAGS,
+    }
+
+
+@app.get("/api/compliance/search")
+async def api_compliance_search(
+    q: str = Query(default=""),
+    domains: Optional[str] = Query(default=""),
+    products: Optional[str] = Query(default=""),
+    include_similar: bool = Query(default=True),
+):
+    _, mgr = _get_comp_mgr()
+    dom_list = [d.strip() for d in domains.split(",") if d.strip()] if domains else None
+    prod_list = [p.strip() for p in products.split(",") if p.strip()] if products else None
+    results = mgr.search_items(
+        keyword=q,
+        domains=dom_list,
+        products=prod_list,
+        include_similar=include_similar,
+    )
+    return {"count": len(results), "items": results}
+
+
+@app.post("/api/compliance/item")
+async def api_compliance_upsert(req: ComplianceUpsertRequest):
+    _, mgr = _get_comp_mgr()
+    payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+    saved = mgr.upsert_item(payload)
+    return {"status": "ok", "item": saved, "total_count": len(mgr.load_items())}
+
+
+@app.delete("/api/compliance/item/{comp_id}")
+async def api_compliance_delete(comp_id: str):
+    _, mgr = _get_comp_mgr()
+    if not mgr.delete_item(comp_id):
+        raise HTTPException(status_code=404, detail=f"항목을 찾을 수 없습니다: {comp_id}")
+    return {"status": "deleted", "comp_id": comp_id, "total_count": len(mgr.load_items())}
+
+
+@app.post("/api/compliance/export-md")
+async def api_compliance_export_md(req: ExportMarkdownRequest):
+    _, mgr = _get_comp_mgr()
+    if req.comp_ids:
+        id_set = set(req.comp_ids)
+        target_items = [x for x in mgr.load_items() if x.get("comp_id") in id_set]
+    else:
+        target_items = mgr.search_items(
+            keyword=req.keyword or "",
+            domains=req.domains,
+            products=req.products,
+            include_similar=req.include_similar,
+        )
+    md_content = mgr.export_notion_markdown(
+        items=target_items,
+        doc_title=req.doc_title,
+        version=req.version,
+    )
+    ts = datetime.now().strftime("%Y%m%d_%H%M")
+    filename = f"compliance_notion_export_{ts}_{req.version}.md"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Content-Type": "text/markdown; charset=utf-8",
+    }
+    return PlainTextResponse(content=md_content, headers=headers)
+
+
+@app.post("/api/compliance/reindex-stream")
+async def api_compliance_reindex_stream(keywords: str = Query(default="")):
+    """scripts/ 폴더 내 build_compliance_index*.py 중 최신 버전을 자동 탐색해 실행합니다."""
+    search_pool = list(TARGET_DIRS["scripts"].glob("build_compliance_index*.py")) + list(
+        CODE_DIR.glob("build_compliance_index*.py")
+    )
+    if not search_pool:
+        raise HTTPException(
+            status_code=404,
+            detail="scripts/ 폴더에서 build_compliance_index_v0.2.py 파일을 찾을 수 없습니다.",
+        )
+    script_path = sorted(search_pool, key=lambda p: (p.name, p.stat().st_mtime), reverse=True)[0]
+    cmd = _build_script_command(script_path)
+    if keywords.strip():
+        cmd.extend(["--keywords", keywords.strip()])
+
+    async def event_generator():
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONUNBUFFERED"] = "1"
+        env["OXH_DATA_DIR"] = str(WORKSPACE_DIR)
+        popen_kwargs: Dict[str, Any] = {
+            "cwd": str(BASE_DIR),
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "stdin": subprocess.DEVNULL,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "env": env,
+        }
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            yield line
+            await asyncio.sleep(0.005)
+        rc = proc.wait()
+        yield f"\n[색인 종료 코드: {rc}]\n"
+
+    return StreamingResponse(event_generator(), media_type="text/plain; charset=utf-8")
+
+
+# =====================================================================
+# 기존 OxH Studio 대시보드 및 1~9번 탭 API (100% 보존)
+# =====================================================================
 class RunScriptRequest(BaseModel):
     task_id: str
     script_name: str
@@ -76,17 +281,22 @@ class ExportHrPptxRequest(BaseModel):
 
 
 @app.get("/")
+@app.get("/index.html")
 async def serve_dashboard():
     index_file = WEB_UI_DIR / "index.html"
     if not index_file.exists():
         return {"error": "web_ui/index.html 파일이 없습니다. (OxH Studio · Engineered by odt.)"}
-    return FileResponse(str(index_file))
+    return FileResponse(
+        str(index_file),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
 
 
 @app.get("/api/status")
 async def get_workspace_status():
     status_data = {}
-    for key, path in TARGET_DIRS.items():
+    all_dirs = {**TARGET_DIRS, "compliance_raw": COMPLIANCE_RAW_DIR}
+    for key, path in all_dirs.items():
         exists = path.exists()
         file_count = sum(1 for f in path.rglob("*") if f.is_file() and not f.name.startswith("~$")) if exists else 0
         status_data[key] = {
@@ -238,7 +448,6 @@ async def upload_asset_file(
     }
 
 
-# --- 6번 플로우: AI 요청용 엑셀(지침 시트 포함) 생성 및 다운로드 URL 반환 ---
 @app.post("/api/ai-extract-excel")
 async def api_create_ai_extract_excel():
     try:
@@ -252,7 +461,6 @@ async def api_create_ai_extract_excel():
         raise HTTPException(status_code=400, detail=str(e))
 
 
-# --- 4번 플로우: 선택 인력 별도 표 페이지 PPTX 생성 ---
 @app.post("/api/hr/export-pptx")
 async def api_export_hr_profile_pptx(req: ExportHrPptxRequest):
     try:
@@ -266,7 +474,6 @@ async def api_export_hr_profile_pptx(req: ExportHrPptxRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-# --- 5번 플로우: 사내 계약관리 엑셀 대용량 고속 임포트 ---
 @app.post("/api/ref/import-erp")
 async def api_import_erp_excel(file: UploadFile = File(...)):
     try:
@@ -278,7 +485,6 @@ async def api_import_erp_excel(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-# --- 자동 채번 및 미보유 기능 ID 편입 API ---
 @app.get("/api/db-next-id/{table_key}")
 async def api_suggest_next_id(table_key: str, sub_type: str = ""):
     try:
@@ -343,7 +549,6 @@ async def api_register_missing_funcs(req: RegisterMissingFuncsRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-# --- 기본 설정 및 DB CRUD API ---
 @app.get("/api/config")
 async def api_get_project_config():
     try:
@@ -402,7 +607,6 @@ async def api_delete_db(table_key: str, pk_val: str):
 
 def _build_script_command(script_path: Path) -> List[str]:
     if getattr(sys, "frozen", False):
-        # 패키징(.exe) 환경: 외부 Python 없이 내장 엔진(Launcher)으로 직접 대리 실행
         return [sys.executable, "--run-script", str(script_path)]
     return [sys.executable, "-u", str(script_path)]
 
@@ -432,6 +636,7 @@ async def run_python_script(req: RunScriptRequest):
         env["PYTHONUNBUFFERED"] = "1"
         env["OXH_CODE_DIR"] = str(CODE_DIR)
         env["OXH_WORKSPACE_DIR"] = str(WORKSPACE_DIR)
+        env["OXH_DATA_DIR"] = str(WORKSPACE_DIR)
 
         arg_str = " ".join(req.extra_args) if req.extra_args else ""
         yield f"[SYSTEM] 스크립트 실행 시작: scripts/{req.script_name} {arg_str}\n"
@@ -473,6 +678,8 @@ async def open_local_folder(folder_key: str):
         target_path = CODE_DIR
     elif folder_key == "workspace":
         target_path = WORKSPACE_DIR
+    elif folder_key == "compliance_raw":
+        target_path = COMPLIANCE_RAW_DIR
     else:
         target_path = TARGET_DIRS.get(folder_key, WORKSPACE_DIR)
     if not target_path.exists():

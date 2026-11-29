@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 OxH Studio · Engineered by odt.
-File: app_v0.2.py (app.py 통째 교체본 — 네이티브 [10. 보안 컴플라이언스 DB] 통합 + 캐시 방지 + 파일명 자동탐색)
-Version: v0.2
+File: app_v0.3.py (app.py 통째 교체본 — 네이티브 [10. 보안 컴플라이언스 DB] 통합 + 캐시 방지 + 파일명 자동탐색)
+Version: v0.3
 """
 
 import asyncio
@@ -67,10 +67,10 @@ app.mount("/assets-preview", StaticFiles(directory=str(TARGET_DIRS["auto_images"
 # [10. 보안 컴플라이언스 DB] 매니저 자동 탐색 & 내장 API (별도 router 파일 불필요)
 # =====================================================================
 def _load_compliance_manager_instance():
-    """다운로드 시 파일명 뒤에 _v0.1, _2, (1) 등이 붙어도 자동으로 최신 모듈을 찾아 로드합니다."""
+    """다운로드 시 파일명 뒤에 _v0.4, _v0.3 등이 붙어도 버전명+수정시각 순으로 최신 모듈을 자동 로드합니다."""
     candidates = sorted(
         list(CODE_DIR.glob("compliance_manager*.py")),
-        key=lambda p: p.stat().st_mtime,
+        key=lambda p: (p.name, p.stat().st_mtime),
         reverse=True,
     )
     if not candidates:
@@ -127,15 +127,23 @@ class ExportMarkdownRequest(BaseModel):
 @app.get("/api/compliance/meta")
 async def api_compliance_meta():
     cm_mod, mgr = _get_comp_mgr()
-    items = mgr.load_items()
-    direct_cnt = sum(1 for x in items if x.get("match_type") != "(유사)")
+    if hasattr(mgr, "get_stats"):
+        stats = mgr.get_stats()
+        total_cnt = stats["total_count"]
+        direct_cnt = stats["direct_count"]
+        sim_cnt = stats["similar_count"]
+    else:
+        items = mgr.load_items()
+        total_cnt = len(items)
+        direct_cnt = sum(1 for x in items if x.get("match_type") != "(유사)")
+        sim_cnt = total_cnt - direct_cnt
     return {
-        "version": "v0.2",
+        "version": "v0.3",
         "db_path": str(mgr.db_path),
         "pdf_dir": str(mgr.data_dir),
-        "total_count": len(items),
+        "total_count": total_cnt,
         "direct_count": direct_cnt,
-        "similar_count": len(items) - direct_cnt,
+        "similar_count": sim_cnt,
         "domains": cm_mod.COMPLIANCE_DOMAINS,
         "product_tags": cm_mod.PRODUCT_TAGS,
     }
@@ -147,17 +155,52 @@ async def api_compliance_search(
     domains: Optional[str] = Query(default=""),
     products: Optional[str] = Query(default=""),
     include_similar: bool = Query(default=True),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    light: bool = Query(default=True),
 ):
     _, mgr = _get_comp_mgr()
     dom_list = [d.strip() for d in domains.split(",") if d.strip()] if domains else None
     prod_list = [p.strip() for p in products.split(",") if p.strip()] if products else None
+
+    if hasattr(mgr, "search_items_paged"):
+        return mgr.search_items_paged(
+            keyword=q,
+            domains=dom_list,
+            products=prod_list,
+            include_similar=include_similar,
+            offset=offset,
+            limit=limit,
+            light=light,
+        )
+
+    # 구버전 매니저 폴백
     results = mgr.search_items(
         keyword=q,
         domains=dom_list,
         products=prod_list,
         include_similar=include_similar,
     )
-    return {"count": len(results), "items": results}
+    sliced = results[offset : offset + limit]
+    return {
+        "total_matched": len(results),
+        "offset": offset,
+        "limit": limit,
+        "count": len(sliced),
+        "items": sliced,
+    }
+
+
+@app.get("/api/compliance/item/{comp_id}")
+async def api_compliance_get_item(comp_id: str):
+    _, mgr = _get_comp_mgr()
+    if hasattr(mgr, "get_item_by_id"):
+        found = mgr.get_item_by_id(comp_id)
+    else:
+        found = next((x for x in mgr.load_items() if x.get("comp_id") == comp_id), None)
+    if not found:
+        raise HTTPException(status_code=404, detail=f"항목을 찾을 수 없습니다: {comp_id}")
+    return {"item": found}
 
 
 @app.post("/api/compliance/item")
@@ -244,6 +287,8 @@ async def api_compliance_reindex_stream(keywords: str = Query(default="")):
             yield line
             await asyncio.sleep(0.005)
         rc = proc.wait()
+        if _comp_mgr is not None and hasattr(_comp_mgr, "_invalidate_cache"):
+            _comp_mgr._invalidate_cache()
         yield f"\n[색인 종료 코드: {rc}]\n"
 
     return StreamingResponse(event_generator(), media_type="text/plain; charset=utf-8")

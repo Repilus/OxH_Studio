@@ -6,3 +6,4 @@ pywin32>=306; sys_platform == 'win32'
 fastapi
 uvicorn
 python-multipart
+pypdf

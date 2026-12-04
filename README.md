@@ -27,10 +27,10 @@ OxH Studio는 **0~9번 제안서·사전규격 자동화 워크플로우**와 **
 코드 저장소와 대용량 업무·컴플라이언스 데이터를 분리하여 Git 관리 부담을 줄이고 환경 이관을 쉽게 합니다.
 
 ### [A] SW 엔진 폴더 (`OxH_Studio`) — Git 관리 대상
-* 핵심 실행 파일: `app.py`, `Launcher.py`, `db_manager.py`, `workspace_resolver.py`, `compliance_manager_v0.4.py`
-* 경로 설정 파일: `workspace_config.json` (기본 `../OxH_Studio_Data` 자동 연결; 별도 드라이브 지정 시 `workspace_config.local.json` 활용)
-* `scripts/`: 제안서 빌드·검증 스크립트 및 `build_compliance_index_v0.5.py` 등 실행 스크립트
-* `web_ui/`: 대시보드 화면 (`index.html`, `style.css`, `app.js`, `inline_ui_*.js`)
+* 핵심 실행 파일: `app.py`, `Launcher.py`, `db_manager.py`, `workspace_resolver.py`, `compliance_manager.py`
+* 경로 설정 파일: `workspace_config.json` (Git 관리 · 기본 `../OxH_Studio_Data`를 코드 폴더 기준으로 자동 연결). PC별로 다른 드라이브/경로를 쓰려면 같은 형식의 `workspace_config.local.json`을 만들면 우선 적용됩니다(Git 제외). 우선순위: 환경변수 `OXH_WORKSPACE_DIR` → `workspace_config.local.json` → `workspace_config.json` → 형제 폴더 `OxH_Studio_Data`
+* `scripts/`: 제안서 빌드·검증 스크립트 및 `build_compliance_index.py` 등 실행 스크립트
+* `web_ui/`: 대시보드 화면 (`index.html`, `style.css`, `app.js`, `inline_ui_*.js`, `vendor/xlsx.full.min.js` 로컬 번들 — 인터넷 연결 없이 동작)
 
 ### [B] 데이터 워크스페이스 (`OxH_Studio_Data`) — Git 제외 · 로컬/드라이브 보관
 * `00_마스터DB_및_템플릿`: 제안서 자동화 마스터 DB(`.xlsx`) 및 가로·세로 A4 템플릿
@@ -44,15 +44,15 @@ OxH Studio는 **0~9번 제안서·사전규격 자동화 워크플로우**와 **
 
 ## 3. 최초 1회 환경 세팅 및 운영 원칙
 
-1. **필수 패키지 및 글꼴 설치:** 최초 설치 배치 파일(`00_최초설치.bat`) 또는 가상환경 패키지를 설치하고, `Pretendard`, `Jost` 글꼴과 PDF 텍스트 추출용 `pypdf`(필요시 `pymupdf`) 패키지를 준비합니다.
+1. **필수 패키지 및 글꼴 설치:** 최초 설치 배치 파일(`00_최초설치.bat`) 또는 `pip install -r requirements.txt`로 필수 패키지를 설치하고, `Pretendard`, `Jost` 글꼴을 준비합니다. 규격서 `.docx`/`.pdf` 표 추출, 고속 PDF 색인(`pymupdf`), 레거시 실적 추출 CLI(`pandas`)가 필요하면 `pip install -r requirements-optional.txt`를 추가로 실행합니다.
 2. **엑셀 파일 잠금 주의:** 마스터 DB 엑셀이 열린 상태에서는 저장·반영이 차단될 수 있으므로 스튜디오 DB 반영 전 엑셀 창을 닫아 둡니다.
 3. **폴더 나란히 배치:** 다른 PC로 옮기더라도 `OxH_Studio` 폴더 옆에 `OxH_Studio_Data` 폴더가 나란히 있으면 별도 경로 수정 없이 바로 연결됩니다.
-4. **10번 컴플라이언스 DB 활용:** `04_컴플라이언스_원본` 폴더에 원본 PDF를 두고 10번 탭에서 `[⚡ 로컬 PDF 전수 색인 (v0.4) ▶]`을 실행하면 조항 원문과 한 줄 출처가 색인되며, 검색·복사 및 노션용 `.md` 내보내기를 사용할 수 있습니다.
+4. **10번 컴플라이언스 DB 활용:** `04_컴플라이언스_원본` 폴더에 원본 PDF를 두고 10번 탭에서 `[⚡ 로컬 PDF 전수 색인 ▶]`을 실행하면 조항 원문과 한 줄 출처가 색인되며, 검색·복사 및 노션용 `.md` 내보내기를 사용할 수 있습니다.
 
 ---
 
 ## 4. 배포 및 빌드 참고 (`PyInstaller` / GitHub Releases)
 
-* `Launcher.py`를 기준으로 폴더형(`--onedir`) 패키지로 빌드한 뒤, 생성된 실행 폴더 안에 `web_ui/`, `scripts/`, `compliance_manager_v0.4.py`를 함께 포함해 `.zip`으로 압축하면 다른 PC에서도 파이썬 설치 없이 실행할 수 있습니다.
+* `Launcher.py`를 기준으로 폴더형(`--onedir`) 패키지로 빌드한 뒤, 생성된 실행 폴더 안에 `web_ui/`(vendor 포함), `scripts/`, `prompts/`, `compliance_manager.py`, `workspace_config.json`을 함께 포함해 `.zip`으로 압축하면 다른 PC에서도 파이썬 설치 없이 실행할 수 있습니다.
 * 빌드 시 아이콘을 적용하려면 `oxh_pp_icon_v0.2.ico` 파일을 루트에 두고 `--icon="oxh_pp_icon_v0.2.ico"` 옵션을 지정합니다.
 * 배포 버전은 GitHub 저장소의 **Releases** 기능을 통해 `.zip` 파일 형태로 관리합니다.

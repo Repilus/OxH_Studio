@@ -6,7 +6,6 @@ Version: v0.3
 """
 
 import asyncio
-import importlib.util as _ilu
 import os
 import shutil
 import subprocess
@@ -21,6 +20,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import compliance_manager as _cm_static
 import db_manager
 from workspace_resolver import (
     ensure_workspace_subdirs,
@@ -53,7 +53,7 @@ ALLOWED_SCRIPTS = {
     "auto_seed_func_db.py",
     "harvest_spec_skeleton.py",
     "export_ref_excel.py",
-    "build_compliance_index_v0.2.py",
+    "build_compliance_index.py",
 }
 
 WEB_UI_DIR = BASE_DIR / "web_ui"
@@ -64,22 +64,10 @@ app.mount("/assets-preview", StaticFiles(directory=str(TARGET_DIRS["auto_images"
 
 
 # =====================================================================
-# [10. 보안 컴플라이언스 DB] 매니저 자동 탐색 & 내장 API (별도 router 파일 불필요)
+# [10. 보안 컴플라이언스 DB] 매니저 (고정 파일명 compliance_manager.py 정적 임포트)
 # =====================================================================
 def _load_compliance_manager_instance():
-    """다운로드 시 파일명 뒤에 _v0.4, _v0.3 등이 붙어도 버전명+수정시각 순으로 최신 모듈을 자동 로드합니다."""
-    candidates = sorted(
-        list(CODE_DIR.glob("compliance_manager*.py")),
-        key=lambda p: (p.name, p.stat().st_mtime),
-        reverse=True,
-    )
-    if not candidates:
-        return None, None
-    target = candidates[0]
-    spec = _ilu.spec_from_file_location("compliance_manager_mod", str(target))
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod, mod.ComplianceManager(data_root=str(WORKSPACE_DIR))
+    return _cm_static, _cm_static.ComplianceManager(data_root=str(WORKSPACE_DIR))
 
 
 _cm_mod, _comp_mgr = _load_compliance_manager_instance()
@@ -89,11 +77,6 @@ def _get_comp_mgr():
     global _cm_mod, _comp_mgr
     if _comp_mgr is None:
         _cm_mod, _comp_mgr = _load_compliance_manager_instance()
-    if _comp_mgr is None:
-        raise HTTPException(
-            status_code=500,
-            detail="compliance_manager_v0.1.py 파일이 OxH Studio 루트 폴더에 없습니다.",
-        )
     return _cm_mod, _comp_mgr
 
 
@@ -138,7 +121,7 @@ async def api_compliance_meta():
         direct_cnt = sum(1 for x in items if x.get("match_type") != "(유사)")
         sim_cnt = total_cnt - direct_cnt
     return {
-        "version": "v0.3",
+        "version": getattr(cm_mod, "MODULE_VERSION", "v0.4"),
         "db_path": str(mgr.db_path),
         "pdf_dir": str(mgr.data_dir),
         "total_count": total_cnt,
@@ -248,16 +231,13 @@ async def api_compliance_export_md(req: ExportMarkdownRequest):
 
 @app.post("/api/compliance/reindex-stream")
 async def api_compliance_reindex_stream(keywords: str = Query(default="")):
-    """scripts/ 폴더 내 build_compliance_index*.py 중 최신 버전을 자동 탐색해 실행합니다."""
-    search_pool = list(TARGET_DIRS["scripts"].glob("build_compliance_index*.py")) + list(
-        CODE_DIR.glob("build_compliance_index*.py")
-    )
-    if not search_pool:
+    """scripts/build_compliance_index.py (고정 파일명)를 실행해 로컬 PDF를 색인합니다."""
+    script_path = TARGET_DIRS["scripts"] / "build_compliance_index.py"
+    if not script_path.is_file():
         raise HTTPException(
             status_code=404,
-            detail="scripts/ 폴더에서 build_compliance_index_v0.2.py 파일을 찾을 수 없습니다.",
+            detail="scripts/ 폴더에서 build_compliance_index.py 파일을 찾을 수 없습니다.",
         )
-    script_path = sorted(search_pool, key=lambda p: (p.name, p.stat().st_mtime), reverse=True)[0]
     cmd = _build_script_command(script_path)
     if keywords.strip():
         cmd.extend(["--keywords", keywords.strip()])
@@ -496,10 +476,13 @@ async def upload_asset_file(
 @app.post("/api/ai-extract-excel")
 async def api_create_ai_extract_excel():
     try:
-        out_path = db_manager.generate_ai_request_excel(TARGET_DIRS["master_db"], TARGET_DIRS["output"])
+        out_path, stats = db_manager.generate_ai_request_excel(
+            TARGET_DIRS["master_db"], TARGET_DIRS["output"], with_stats=True
+        )
         return {
             "status": "created",
             "filename": out_path.name,
+            "stats": stats,
             "download_url": f"/api/download/output?rel_path={quote(out_path.name)}",
         }
     except Exception as e:

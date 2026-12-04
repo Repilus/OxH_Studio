@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 OxH Studio (Engineered by odt.)
-Module: compliance_manager_v0.4.py
+Module: compliance_manager.py (파일명 고정 · 버전은 MODULE_VERSION 및 Git 이력으로 관리)
 Description: 대용량(1만~5만 건+) 초고속 보안 컴플라이언스 마스터 DB 매니저
              - [성능 핵심 1] 파일 mtime 감지 기반 인메모리(RAM) 캐싱: 매 검색마다 수십 MB JSON 디스크 파싱 제거
              - [성능 핵심 2] 사전 정규화 검색 인덱스(_search_blob) & O(1) 단건 조회 맵(_id_map) 내장
@@ -15,6 +15,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+MODULE_VERSION = "v0.4"
 
 COMPLIANCE_DOMAINS = [
     "① 공공 망분리·N2SF",

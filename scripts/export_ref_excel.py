@@ -1,5 +1,8 @@
 """
-OxH Studio — 마스터 DB [실적_DB] 조건 필터링 & 제안서 양식 엑셀 추출기 (단독 실행 및 서버 연동 겸용)
+OxH Studio — 마스터 DB [실적_DB] 조건 필터링 & 제안서 양식 엑셀 추출기 (레거시 CLI)
+※ pandas 필요: python -m pip install -r requirements-optional.txt
+※ 웹 UI [5. 사업 실적] 탭은 이 스크립트가 아닌 web_ui/app.js 로직으로 엑셀을 생성합니다.
+   두 구현은 Phase 1(SQLite 기반 지식 구조화)에서 단일 Python 서비스로 통합될 예정입니다.
 사용 예시:
   python scripts/export_ref_excel.py --sector PUB --recent-years 3 --product 망연계 --min-amount 50000000
 """

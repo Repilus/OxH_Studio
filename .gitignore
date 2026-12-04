@@ -7,7 +7,7 @@ dist/
 *.exe
 
 # 로컬 전용 설정 및 임시 파일 제외
-workspace_config.json
+workspace_config.local.json
 .env
 ~$*
 *.log

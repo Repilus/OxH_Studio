@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-workspace_resolver.py (v0.4)
+workspace_resolver.py (v0.5)
 OxH Studio — 코드(SW) / 데이터(Workspace) 분리 경로 해석 및 하드코딩 진단 모듈
 Engineered by odt.
 """
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
-MODULE_VERSION = "v0.4"
+MODULE_VERSION = "v0.5"
 
 # 하드코딩 잔존 여부 스캔용 패턴
 LEGACY_PATH_PATTERNS = [
@@ -48,31 +48,81 @@ def get_code_dir() -> Path:
     return here
 
 
+CONFIG_FILENAMES = ("workspace_config.local.json", "workspace_config.json")
+
+# 마지막 설정 로드 상태 (진단 리포트용)
+_LAST_CONFIG_STATUS: Dict[str, str] = {"source": "", "message": ""}
+
+
+def _warn(msg: str) -> None:
+    try:
+        print(f"[workspace_resolver] 경고: {msg}", file=sys.stderr, flush=True)
+    except Exception:
+        pass
+
+
+def _resolve_against(base_dir: Path, raw: str) -> Path:
+    """상대경로는 CWD가 아니라 코드 폴더(base_dir) 기준으로 해석합니다."""
+    candidate = Path(raw).expanduser()
+    if not candidate.is_absolute():
+        candidate = base_dir / candidate
+    return candidate.resolve()
+
+
+def _load_config_workspace(c_dir: Path) -> Optional[Path]:
+    """workspace_config.local.json → workspace_config.json 순으로 읽어 워크스페이스 경로를 반환합니다."""
+    for name in CONFIG_FILENAMES:
+        cfg_file = c_dir / name
+        if not cfg_file.is_file():
+            continue
+        try:
+            data = json.loads(cfg_file.read_text(encoding="utf-8-sig"))
+        except Exception as e:
+            _LAST_CONFIG_STATUS.update(source=name, message=f"JSON 파싱 실패: {e}")
+            _warn(f"{name} 파일을 읽을 수 없습니다({e}). 다음 설정/기본 경로로 넘어갑니다.")
+            continue
+
+        raw_ws = str(data.get("workspace_dir") or "").strip()
+        if raw_ws:
+            primary = _resolve_against(c_dir, raw_ws)
+            if primary.exists():
+                _LAST_CONFIG_STATUS.update(source=name, message="정상")
+                return primary
+            for fb in data.get("fallback_paths") or []:
+                fb_str = str(fb or "").strip()
+                if fb_str:
+                    fb_path = _resolve_against(c_dir, fb_str)
+                    if fb_path.exists():
+                        _LAST_CONFIG_STATUS.update(source=name, message=f"fallback 사용: {fb_path}")
+                        return fb_path
+            # 경로가 아직 없더라도 명시 설정은 존중 (최초 실행 시 폴더 자동 생성)
+            _LAST_CONFIG_STATUS.update(source=name, message="지정 경로 미존재(자동 생성 대상)")
+            return primary
+        _LAST_CONFIG_STATUS.update(source=name, message="workspace_dir 미지정")
+    return None
+
+
 def get_workspace_dir(code_dir: Optional[Path] = None) -> Path:
     """
     1순위: 환경변수 OXH_WORKSPACE_DIR
-    2순위: 코드 폴더 내 workspace_config.json 의 "workspace_dir"
-    3순위: 코드 폴더와 같은 부모 아래 형제 폴더 'OxH_Studio_Data' (G:\내 드라이브·My Drive 한영 차이 자동 호환)
+    2순위: 코드 폴더 내 workspace_config.local.json (PC별 설정, Git 제외)
+    3순위: 코드 폴더 내 workspace_config.json (기본 설정, Git 관리)
+    4순위: 코드 폴더와 같은 부모 아래 형제 폴더 'OxH_Studio_Data'
+    ※ 설정의 상대경로는 코드 폴더 기준으로 해석합니다.
     """
     c_dir = code_dir or get_code_dir()
 
     env_ws = os.environ.get("OXH_WORKSPACE_DIR", "").strip()
     if env_ws:
+        _LAST_CONFIG_STATUS.update(source="환경변수 OXH_WORKSPACE_DIR", message="정상")
         return Path(env_ws).expanduser().resolve()
 
-    cfg_file = c_dir / "workspace_config.json"
-    if cfg_file.is_file():
-        try:
-            data = json.loads(cfg_file.read_text(encoding="utf-8"))
-            raw_ws = str(data.get("workspace_dir") or "").strip()
-            if raw_ws:
-                candidate = Path(raw_ws).expanduser()
-                drive_root = Path(candidate.anchor) if candidate.anchor else None
-                if drive_root is None or drive_root.exists():
-                    return candidate.resolve()
-        except Exception:
-            pass
+    cfg_ws = _load_config_workspace(c_dir)
+    if cfg_ws is not None:
+        return cfg_ws
 
+    if not _LAST_CONFIG_STATUS.get("source"):
+        _LAST_CONFIG_STATUS.update(source="기본값(형제 폴더)", message="설정 파일 없음")
     return (c_dir.parent / "OxH_Studio_Data").resolve()
 
 
@@ -263,6 +313,9 @@ def print_diagnostics(init_folders: bool = False, run_scan: bool = True) -> None
     print("=" * 68)
     print(f" OxH Studio Workspace Resolver ({MODULE_VERSION}) — 경로 진단 리포트")
     print("=" * 68)
+    print(f" [CONFIG]  source          : {_LAST_CONFIG_STATUS.get('source') or '-'}")
+    print(f" [CONFIG]  status          : {_LAST_CONFIG_STATUS.get('message') or '-'}")
+    print("-" * 68)
     for key, p in dirs.items():
         status = "[OK]     " if p.exists() else "[MISSING]"
         print(f" {status} {key:<15} : {p}")

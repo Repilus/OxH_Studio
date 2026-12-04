@@ -342,63 +342,150 @@ def import_erp_contracts_excel(master_dir: Path, file_bytes: bytes, build_only: 
     }
 
 
-def generate_ai_request_excel(master_dir: Path, output_dir: Path) -> Path:
-    """AI 투입용 경량 마스터 DB 추출본 생성 (지침 시트 포함, 대용량에서도 1초 내 생성)"""
-    src_excel = find_master_excel(master_dir)
-    src_wb = openpyxl.load_workbook(src_excel, read_only=True, data_only=True)
+AI_EXTRACT_FUNC_KEYS = ["Func_ID", "Product", "Category_L", "Category_M", "RFP_Keywords", "Key_Message", "Asset_Type", "Reco_Layouts"]
+AI_EXTRACT_HR_KEYS = ["HR_ID", "Role_Type", "Grade"]
+AI_EXTRACT_REF_KEYS = ["Ref_ID", "Sector", "Client_Name", "Supplied_Product"]
+_PAREN_RE = re.compile(r"\s*[\(（][^\)）]*[\)）]")
 
-    out_wb = openpyxl.Workbook()
-    ws_guide = out_wb.active
-    ws_guide.title = "00_AI_매핑및신규등록_지침"
+
+def _load_ai_extract_rules() -> list:
+    """prompts/ai_extract_rules.json (AI 작성 규칙 단일 원천)"""
     import json as _json
     from workspace_resolver import get_target_dirs as _get_dirs
-    _guide_json = _get_dirs()["prompts"] / "db_ai_request_guide.json"
-    if _guide_json.is_file():
+
+    rules_path = _get_dirs()["prompts"] / "ai_extract_rules.json"
+    if rules_path.is_file():
         try:
-            guide_rows = _json.loads(_guide_json.read_text(encoding="utf-8"))
+            return [tuple(r) for r in _json.loads(rules_path.read_text(encoding="utf-8"))]
         except Exception:
-            guide_rows = [["[AI 제안서 스토리보드 매핑 지침]"]]
-    else:
-        guide_rows = [["[AI 제안서 스토리보드 매핑 지침]"]]
-    for row_vals in guide_rows:
-        ws_guide.append(row_vals)
+            pass
+    return [
+        ("구분 / Layout_Code", "필수 코드 수 / 대상 시트", "용도 및 AI 출력 절대 규칙"),
+        ("[안내]", "prompts/ai_extract_rules.json", "규칙 파일을 확인하십시오."),
+    ]
 
-    # 기능_DB 요약 (핵심 매핑용 9개 열)
-    ws_f_src = src_wb["기능_DB"]
-    ws_f_out = out_wb.create_sheet("기능_DB_요약")
-    keep_f_idx = [0, 1, 2, 3, 4, 5, 7, 8, 15]
-    for r_i, row in enumerate(ws_f_src.iter_rows(min_row=3, values_only=True), 1):
-        if r_i >= 3 and (not row or not row[0]):
+
+def compress_ref_rows(rows: list, per_prefix_limit: int = 8) -> list:
+    """AI 투입용 실적_목록 경량화: 그룹형 요약 코드 전수 보존 + 기관/제품 중복 제거 후 섹터별 대표 샘플링"""
+    from collections import defaultdict
+
+    header, data = rows[0], rows[1:]
+    priority, rest = [], []
+    seen_pairs = set()
+
+    for idx, row in enumerate(data):
+        ref_id = str(row[0] or "").strip()
+        client = str(row[2] or "").strip()
+        prod = str(row[3] or "").strip()
+        # 1) 상단 요약 그룹(처음 15행), 현대차그룹(HMG)/글로벌(GLB), 복수 고객사 묶음('/', '·' 포함) 전수 보존
+        if idx < 15 or ref_id.startswith(("REF-HMG-", "REF-GLB-")) or re.search(r"[/·]", client):
+            priority.append(row)
             continue
-        ws_f_out.append([row[i] if i < len(row) else None for i in keep_f_idx])
-
-    # 인력_DB 요약 (하단 장문 경력표 제외 핵심 열만 전달)
-    ws_hr_src = src_wb["인력_DB"]
-    ws_hr_out = out_wb.create_sheet("인력_DB_요약")
-    for r_i, row in enumerate(ws_hr_src.iter_rows(min_row=3, max_col=13, values_only=True), 1):
-        if r_i >= 3 and (not row or not row[0]):
+        # 2) 동일 (고객사명, 공급제품) 반복 납품 중복 제거
+        pair = (client, prod)
+        if pair in seen_pairs:
             continue
-        ws_hr_out.append(list(row))
+        seen_pairs.add(pair)
+        rest.append(row)
 
-    # 실적_DB 요약 (AI 토큰 절약을 위해 핵심 7개 열 전달)
-    ws_ref_src = src_wb["실적_DB"]
-    ws_ref_out = out_wb.create_sheet("실적_DB_요약")
-    keep_ref_idx = [0, 1, 2, 3, 4, 5, 6]
-    for r_i, row in enumerate(ws_ref_src.iter_rows(min_row=3, values_only=True), 1):
-        if r_i >= 3 and (not row or not row[0]):
-            continue
-        ws_ref_out.append([row[i] if i < len(row) else None for i in keep_ref_idx])
+    # 3) 타 제품군은 제품별 상위 5건, 주력 제품(SecureGate V4.0)은 섹터 프리픽스별 상위 N건
+    other_prod_counts = defaultdict(int)
+    prefix_counts = defaultdict(int)
+    sampled = []
+    for row in rest:
+        ref_id = str(row[0] or "").strip()
+        prod = str(row[3] or "").strip()
+        if not prod.startswith("SecureGate V4.0"):
+            if other_prod_counts[prod] < 5:
+                other_prod_counts[prod] += 1
+                sampled.append(row)
+        else:
+            m = re.match(r"^(REF-[A-Z]+)", ref_id)
+            prefix = m.group(1) if m else "OTHER"
+            if prefix_counts[prefix] < per_prefix_limit:
+                prefix_counts[prefix] += 1
+                sampled.append(row)
 
-    ws_new = out_wb.create_sheet("신규기능_등록양식")
-    ws_new.append(["Func_ID", "Product", "Category_L", "Category_M", "RFP_Keywords", "Key_Message", "Detail_Body", "Asset_Type"])
-    ws_new.append(["신규 기능코드", "대상 솔루션", "대분류", "신규 기능명", "관련 RFP번호·키워드", "핵심 헤드메시지", "상세 본문 (줄바꿈은 // 기호 사용)", "시각자산 유형(UI/DIAG)"])
+    return [header] + priority + sampled
 
-    src_wb.close()
+
+def _write_ai_sheet(ws, rows: list, col_widths: list | None = None) -> None:
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    for r, row in enumerate(rows, start=1):
+        for c, v in enumerate(row, start=1):
+            cell = ws.cell(r, c, v)
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+            cell.font = Font(name="맑은 고딕", size=9.5, bold=(r == 1), color="FFFFFF" if r == 1 else "000000")
+            if r == 1:
+                cell.fill = PatternFill("solid", fgColor="334155")
+    for c in range(1, len(rows[0]) + 1):
+        w = col_widths[c - 1] if col_widths and c - 1 < len(col_widths) else 28
+        ws.column_dimensions[openpyxl.utils.get_column_letter(c)].width = w
+    ws.freeze_panes = "A2"
+
+
+def generate_ai_request_excel(master_dir: Path, output_dir: Path, per_prefix_limit: int = 8, with_stats: bool = False):
+    """
+    AI 투입용 경량 마스터 DB 추출본 생성 (단일 엔진 · Web API / scripts/export_ai_extract.py 공용)
+    - 기능_목록: 매핑 핵심 8열
+    - 인력_목록: HR_ID / Role_Type(괄호 안 실명 제거) / Grade  ※ 실명·나이·학력·경력 상세 제외
+    - 실적_목록: compress_ref_rows()로 대표 실적만 압축  ※ 금액·사업 상세 제외
+    - 작성_규칙: prompts/ai_extract_rules.json
+    반환: with_stats=False → 출력 Path / with_stats=True → (Path, 통계 dict)
+    """
+    import datetime as _dt
+
+    src_excel = find_master_excel(master_dir)
+    src = openpyxl.load_workbook(src_excel, data_only=True)
+    out = openpyxl.Workbook()
+
+    def _cols(ws) -> dict:
+        return {str(ws.cell(3, c).value).strip(): c for c in range(1, ws.max_column + 1) if ws.cell(3, c).value}
+
+    ws = src["기능_DB"]
+    h = _cols(ws)
+    rows = [AI_EXTRACT_FUNC_KEYS]
+    for r in range(5, ws.max_row + 1):
+        if ws.cell(r, h["Func_ID"]).value:
+            rows.append([ws.cell(r, h[k]).value if k in h else "" for k in AI_EXTRACT_FUNC_KEYS])
+    o = out.active
+    o.title = "기능_목록"
+    _write_ai_sheet(o, rows)
+    n_func = len(rows) - 1
+
+    ws = src["인력_DB"]
+    h = _cols(ws)
+    rows = [AI_EXTRACT_HR_KEYS]
+    for r in range(5, ws.max_row + 1):
+        if ws.cell(r, h["HR_ID"]).value:
+            role = _PAREN_RE.sub("", str(ws.cell(r, h["Role_Type"]).value or "")).strip()
+            rows.append([ws.cell(r, h["HR_ID"]).value, role, ws.cell(r, h["Grade"]).value])
+    _write_ai_sheet(out.create_sheet("인력_목록"), rows)
+    n_hr = len(rows) - 1
+
+    ws = src["실적_DB"]
+    h = _cols(ws)
+    rows = [AI_EXTRACT_REF_KEYS]
+    for r in range(5, ws.max_row + 1):
+        if ws.cell(r, h["Ref_ID"]).value:
+            prod = _PAREN_RE.sub("", str(ws.cell(r, h["Supplied_Product"]).value or "")).strip()
+            rows.append([ws.cell(r, h["Ref_ID"]).value, ws.cell(r, h["Sector"]).value, ws.cell(r, h["Client_Name"]).value, prod])
+    n_ref_raw = len(rows) - 1
+    rows = compress_ref_rows(rows, per_prefix_limit=per_prefix_limit)
+    _write_ai_sheet(out.create_sheet("실적_목록"), rows)
+    n_ref = len(rows) - 1
+
+    _write_ai_sheet(out.create_sheet("작성_규칙"), _load_ai_extract_rules(), col_widths=[28, 28, 78])
+    src.close()
+
     output_dir.mkdir(parents=True, exist_ok=True)
-    out_path = output_dir / "AI투입용_마스터DB_추출본_신규기능지침포함.xlsx"
-    out_wb.save(out_path)
-    out_wb.close()
-    return out_path
+    out_path = output_dir / f"AI투입용_추출본_{_dt.datetime.now():%Y%m%d_%H%M%S}.xlsx"
+    out.save(out_path)
+    out.close()
+
+    stats = {"func": n_func, "hr": n_hr, "ref": n_ref, "ref_raw": n_ref_raw}
+    return (out_path, stats) if with_stats else out_path
 
 
 def generate_hr_profile_pptx(master_dir: Path, output_dir: Path, hr_ids: list[str]) -> Path:

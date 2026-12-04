@@ -1,0 +1,6 @@
+{
+  "_comment": "OxH Studio 기본 데이터 워크스페이스 경로 설정 (Git 관리 대상). 상대경로는 코드 폴더 기준으로 해석됩니다. PC별로 다른 경로가 필요하면 같은 형식의 workspace_config.local.json 파일을 만들어 덮어쓰세요(Git 제외).",
+  "version": "v0.4",
+  "workspace_dir": "../OxH_Studio_Data",
+  "fallback_paths": []
+}

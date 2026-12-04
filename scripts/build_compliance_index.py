@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 OxH Studio (Engineered by odt.)
-Module: scripts/build_compliance_index_v0.5.py
+Module: scripts/build_compliance_index.py (파일명 고정 · 버전은 Git 이력으로 관리)
 Description: 로컬 보안 컴플라이언스 PDF 고품질 정제 색인기 (표 파편화·짧은 자투리 노이즈 제거 버전)
              - [핵심 개선 1] 하위 호·목·개조식(1., 가., ①, □, <표>) 강제 병합: 조항 내부의 세부 항목과 표가 낱개로 쪼개지지 않고 상위 조항 1건으로 온전히 묶임
              - [핵심 개선 2] 세로로 찢어진 단순 수치표·보정계수표·기능점수(FP) 계산표·목차·개정이력·삭제 조문 자동 필터링
@@ -12,7 +12,6 @@ Version: v0.5
 
 import argparse
 import hashlib
-import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -23,25 +22,8 @@ PROJECT_ROOT = HERE.parent if HERE.name == "scripts" else HERE
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+import compliance_manager as cm  # noqa: E402  (코드 루트의 고정 파일명 모듈)
 
-def _load_compliance_manager():
-    candidates = sorted(
-        list(PROJECT_ROOT.glob("compliance_manager*.py")) + list(HERE.glob("compliance_manager*.py")),
-        key=lambda p: (p.name, p.stat().st_mtime),
-        reverse=True,
-    )
-    if not candidates:
-        raise FileNotFoundError(
-            "compliance_manager_v0.4.py (또는 상위 버전) 파일을 찾을 수 없습니다. OxH Studio 루트 폴더에 배치해 주세요."
-        )
-    target = candidates[0]
-    spec = importlib.util.spec_from_file_location("compliance_manager", str(target))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-cm = _load_compliance_manager()
 ComplianceManager = cm.ComplianceManager
 COMPLIANCE_DOMAINS = cm.COMPLIANCE_DOMAINS
 strip_doc_extension = cm.strip_doc_extension

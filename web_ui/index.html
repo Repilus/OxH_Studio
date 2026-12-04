@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OxH Studio — Engineered by odt.</title>
-  <!-- 브라우저 직접 엑셀 파싱/생성 엔진 (서버 재시작 없이 .xlsx 즉시 처리) -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- 브라우저 직접 엑셀 파싱/생성 엔진 (SheetJS 0.18.5 로컬 번들 · 오프라인/폐쇄망 동작) -->
+  <script src="/static/vendor/xlsx.full.min.js"></script>
   
   <link rel="stylesheet" href="/static/style.css?v=0.2">
 
@@ -1159,7 +1159,7 @@
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button type="button" class="btn-outline" onclick="openFolder('compliance_raw')">원본 PDF 폴더 열기 ↗</button>
-              <button type="button" class="btn-outline" onclick="runLocalCompReindex()">⚡ 로컬 PDF 전수 색인 (v0.4) ▶</button>
+              <button type="button" class="btn-outline" onclick="runLocalCompReindex()">⚡ 로컬 PDF 전수 색인 ▶</button>
               <button type="button" class="btn-outline" onclick="openNewCompForm()">+ 신규 조항 수동등록</button>
               <button type="button" class="btn-run" onclick="downloadCompNotionMd()">📥 선택·필터 노션용 .md 다운로드</button>
             </div>

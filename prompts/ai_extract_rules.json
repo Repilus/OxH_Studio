@@ -50,24 +50,24 @@
     ""
   ],
   [
-    "[필수 출력 파일 규격]",
-    "단일 엑셀 3개 시트 고정",
-    "채팅창 텍스트 표 출력 대신 반드시 단일 엑셀 파일(RFP_분석결과_통합본.xlsx) 내 아래 3개 시트로 생성하십시오."
+    "[출력 규격 · 3단계 순차 진행]",
+    "단계별로 끊어서 출력",
+    "한 번에 모든 표를 출력하지 말고, 사용자가 다음 단계를 요청할 때만 진행하십시오. 무거운 통합 엑셀 생성은 하지 마십시오."
   ],
   [
-    "시트 1. 신규기능_등록 (8열)",
-    "기존 DB 미존재 기능만",
-    "Func_ID | Product | Category_L | Category_M | RFP_Keywords | Key_Message | Detail_Body | Asset_Type (망연계 SG-NEW-001~, 접근제어 PG-NEW-001~, 없으면 헤더만 유지)"
+    "1단계. 매핑 점검 · 신규기능 분리",
+    "화면 요약 (+필요 시 단일 .xlsx)",
+    "요구사항 총수/기존 코드 매핑 가능 수를 요약하고, 기존 DB로 설명할 수 없는 진짜 신규 기능만 제시. 요청받은 경우에만 시트명 신규기능_등록 (8열) 단일 엑셀 생성: Func_ID | Product | Category_L | Category_M | RFP_Keywords | Key_Message | Detail_Body | Asset_Type (망연계 SG-NEW-*, 접근제어 PG-NEW-*)"
   ],
   [
-    "시트 2. RFP_요구사항 (6열)",
-    "전 요구사항 원천 데이터",
-    "Req_ID | Category | Req_Name | Req_Detail | Compliance | Note (번호 없는 요건도 고유 Req_ID 부여해 전수 수록, Compliance 기본값 '수용')"
+    "2단계. RFP_요구사항 (6열)",
+    "화면 코드블록 TSV",
+    "Req_ID | Category | Req_Name | Req_Detail | Compliance | Note (번호 없는 요건도 고유 Req_ID 부여해 전수 수록, Compliance 기본값 '수용', 셀 내부 줄바꿈·탭 금지)"
   ],
   [
-    "시트 3. 스토리보드_생성 (7열)",
-    "슬라이드 매핑 데이터",
-    "Slide_No | Section_Path | RFP_Req_ID | RFP_Req_Summary | Slide_Title | Layout_Code | Mapped_IDs (Slide_No는 P-002부터 부여)"
+    "3단계. 스토리보드_생성 (7열)",
+    "화면 코드블록 TSV",
+    "Slide_No | Section_Path | RFP_Req_ID | RFP_Req_Summary | Slide_Title | Layout_Code | Mapped_IDs (Slide_No는 P-002부터 부여, 부가 열 추가 금지)"
   ],
   [
     "",

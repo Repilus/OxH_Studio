@@ -21,6 +21,8 @@ if os.environ.get("_PYI_BUNDLE_DEPS") == "1":
     import pywintypes
     import zipfile
     import csv
+    import pypdf
+    import compliance_manager
 
 
 def _run_external_script(script_path_str: str, script_args: list[str]) -> int:

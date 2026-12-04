@@ -102,10 +102,10 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host " [4/4] Verifying All 8 Required Modules..." -ForegroundColor Cyan
+Write-Host " [4/4] Verifying All 9 Required Modules..." -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 
-& $pyExe -c "import openpyxl, pptx, PIL, lxml, win32com.client, fastapi, uvicorn, multipart; print('[VERIFIED] All 8 required modules loaded successfully!')"
+& $pyExe -c "import openpyxl, pptx, PIL, lxml, win32com.client, fastapi, uvicorn, multipart, pypdf; print('[VERIFIED] All 9 required modules loaded successfully!')"
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[ERROR] Module import verification failed!" -ForegroundColor Red

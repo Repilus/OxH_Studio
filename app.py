@@ -31,6 +31,7 @@ from core.services import (
     health_service,
     project_service,
     reference_service,
+    rfp_judge_service,
     snapshot_service,
     sync_service,
     taxonomy_service,
@@ -379,6 +380,17 @@ class CertificationUpsertRequest(BaseModel):
     product_code: Optional[str] = None
     status: Optional[str] = "verified"
     note: Optional[str] = None
+
+
+class JudgeItemsRequest(BaseModel):
+    items: List[Dict[str, Any]]
+
+
+class UpdateJudgmentRequest(BaseModel):
+    final_decision: Optional[str] = None
+    selected_feature_code: Optional[str] = None
+    reviewer_note: Optional[str] = None
+    project_code: Optional[str] = None
 
 
 @app.get("/")
@@ -800,6 +812,54 @@ async def api_upsert_certification(req: CertificationUpsertRequest):
         payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
         with _db_conn() as conn:
             return health_service.upsert_certification(conn, payload)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# =====================================================================
+# Phase 2a: 결정론적 RFP 1차 판단 엔진 (외부 AI 없이 로컬 실행 · MCP 공용 서비스)
+# =====================================================================
+@app.post("/api/rfp/judge-project")
+async def api_rfp_judge_project(project_code: Optional[str] = Query(default=None)):
+    try:
+        with _db_conn() as conn:
+            return rfp_judge_service.judge_project_requirements(conn, project_code=project_code, save=True)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/rfp/judge-items")
+async def api_rfp_judge_items(req: JudgeItemsRequest):
+    try:
+        with _db_conn() as conn:
+            return rfp_judge_service.judge_raw_items(conn, req.items)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/rfp/judgments")
+async def api_rfp_list_judgments(project_code: Optional[str] = Query(default=None)):
+    try:
+        with _db_conn() as conn:
+            return rfp_judge_service.list_project_judgments(conn, project_code=project_code)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/rfp/judgments/{req_code}")
+async def api_rfp_update_judgment(req_code: str, req: UpdateJudgmentRequest):
+    try:
+        with _db_conn() as conn:
+            return rfp_judge_service.update_judgment(
+                conn,
+                req_code=req_code,
+                final_decision=req.final_decision,
+                selected_feature_code=req.selected_feature_code,
+                reviewer_note=req.reviewer_note,
+                project_code=req.project_code,
+            )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 

@@ -643,7 +643,21 @@
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <button type="button" class="btn-outline" onclick="toggleOutputDock(true)">📦 추출본 보관함 열기</button>
               <button type="button" class="btn-outline" onclick="refreshRfiFuncDb()">기능_DB 동기화 ↻ (<span id="rfiDbSyncCount">0</span>건)</button>
+              <button type="button" class="btn-run" style="background:#191C22; color:#FFD400;"
+                      title="외부 AI 없이 현재 사업의 요구사항을 로컬 룰북과 DB 4중 근거로 1초 만에 1차 판정합니다."
+                      onclick="runLocalRfpJudgment()">⚡ 로컬 1차 판단 실행 (AI 없이)</button>
               <button type="button" class="btn-run" onclick="runScript('ai_extract', 'export_ai_extract.py')">① AI 투입용 DB 추출본 생성 ▶</button>
+            </div>
+          </div>
+
+          <div id="localJudgeSummaryBar" style="display:none; margin-top:10px; background:#F8FAFC; border:1px solid #CBD5E1; border-left:4px solid #191C22; border-radius:8px; padding:10px 14px; font-size:12.5px; color:#1E293B;"></div>
+          <div id="localJudgeEvidencePanel" style="display:none; margin-top:10px; background:#fff; border:1px solid #E2E8F0; border-radius:8px; padding:12px;">
+            <div style="font-size:12.5px; font-weight:700; margin-bottom:8px;">🔎 요구사항별 4중 근거 연결 현황 (기능 · 컴플라이언스 · 인증 · 실적)</div>
+            <div class="table-wrap" style="max-height:280px;">
+              <table class="db-table" style="font-size:12px;">
+                <thead><tr><th>요구번호</th><th>요구명</th><th>1차 판정</th><th>위험</th><th>1순위 기능</th><th>컴플라이언스</th><th>인증</th><th>실적근거</th><th>구분</th></tr></thead>
+                <tbody id="localJudgeEvidenceTbody"></tbody>
+              </table>
             </div>
           </div>
 
@@ -1517,6 +1531,8 @@
   <script src="/static/app.js?v=0.4"></script>
 
   <script src="/static/sync_project_ui.js?v=0.2"></script>
+
+  <script src="/static/rfp_judge_ui.js?v=0.1"></script>
 
   <script src="/static/inline_ui_1.js?v=0.2"></script>
 

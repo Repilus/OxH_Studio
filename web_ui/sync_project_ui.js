@@ -252,6 +252,7 @@ async function loadAssetHealth(renderModal = false) {
     _healthCache = await res.json();
     const badge = document.getElementById('healthTopBadge');
     if (badge) badge.textContent = String(_healthCache.summary?.total_attention ?? 0);
+    if (typeof updateToolsMenuBadge === 'function') updateToolsMenuBadge();
     if (!renderModal) return;
 
     const s = _healthCache.summary || {};

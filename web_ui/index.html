@@ -76,7 +76,7 @@
       <li class="nav-item" data-tab="final_check"><span>9. 제출 전 최종 무결성 검사</span><span class="step-badge">FLOW 9</span></li>
       <li class="nav-item" data-tab="compliance_db"><span>10. 보안 컴플라이언스 DB</span><span class="step-badge">FLOW 10</span></li>
     </ul>
-    <div class="sidebar-footer">Excel All-in-One Sync Ready</div>
+    <div class="sidebar-footer"><span id="serverStatus">ALL 11 MODULES READY</span></div>
   </aside>
 
   <main class="main-container">
@@ -92,30 +92,56 @@
                   title="새 입찰·제안 건이 들어왔을 때 누르세요. 기존 사업은 그대로 보관됩니다."
                   onclick="openNewProjectModal()">+ 새 사업</button>
         </div>
-        <button type="button" class="lh-top-toggle" id="excelSyncBtn"
-                title="수십~수백 건을 엑셀에서 한 번에 고치거나, 현재 DB를 엑셀 파일로 공유·백업할 때 사용합니다."
-                onclick="openSyncModal()">
-          <span>📊 엑셀 일괄편집</span>
-        </button>
-        <button type="button" class="lh-top-toggle" id="competitorMatrixBtn"
-                title="예상 경쟁사와 당사 강점·차별화 논리·방어 멘트를 비교하고 제안서용 표로 복사할 때 사용합니다."
-                onclick="openCompetitorModal('matrix')">
-          <span>⚔️ 경쟁사 비교</span>
-        </button>
-        <button type="button" class="lh-top-toggle" id="assetHealthBtn"
-                title="인증서 만료, 누락 이미지, 미검수 축약본 등 DB 건강 상태를 한눈에 점검합니다."
-                onclick="openHealthModal()">
-          <span>🩺 자산 건강도</span>
-          <span class="out-cnt-badge" id="healthTopBadge">0</span>
-        </button>
-        <div class="status-pill" id="serverStatus">ALL 11 MODULES READY</div>
-        <button type="button" class="lh-top-toggle" id="outDockToggleBtn" onclick="toggleOutputDock()">
-          <span>📦 결과물 보관함</span>
+
+        <!-- [안 A] 상단바 슬림화: 4대 관리 도구를 통합 드롭다운 1개로 정리 -->
+        <div id="toolsDropdownWrap" style="position:relative;">
+          <button type="button" class="lh-top-toggle" id="toolsDropdownBtn"
+                  title="엑셀 일괄편집 · 경쟁사 비교 · 자산 건강도 · AI/MCP 설정"
+                  onclick="toggleToolsDropdown(event)">
+            <span>🛠️ 도구 ▾</span>
+            <span class="out-cnt-badge" id="toolsTotalBadge" style="display:none;">0</span>
+          </button>
+          <div id="toolsDropdownMenu" style="display:none; position:absolute; right:0; top:calc(100% + 6px); width:285px; background:#fff; border:1px solid #D1D6DB; border-radius:10px; box-shadow:0 12px 32px rgba(15,23,42,0.16); padding:6px; z-index:8500;">
+            <button type="button" onclick="closeToolsDropdown(); openSyncModal();"
+                    style="width:100%; text-align:left; background:transparent; border:none; border-radius:7px; padding:8px 10px; cursor:pointer; display:block;"
+                    onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+              <div style="font-size:12.5px; font-weight:700; color:#191F28;">📊 엑셀 일괄편집</div>
+              <div style="font-size:11px; color:#64748B; margin-top:2px;">수십 건 대량 수정 · 공유 · 백업 · 1클릭 되돌리기</div>
+            </button>
+            <button type="button" onclick="closeToolsDropdown(); openCompetitorModal('matrix');"
+                    style="width:100%; text-align:left; background:transparent; border:none; border-radius:7px; padding:8px 10px; cursor:pointer; display:block;"
+                    onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+              <div style="font-size:12.5px; font-weight:700; color:#191F28;">⚔️ 경쟁사 비교</div>
+              <div style="font-size:11px; color:#64748B; margin-top:2px;">역량 축별 비교표 · 차별화 전략 · AI 일괄 붙여넣기</div>
+            </button>
+            <button type="button" onclick="closeToolsDropdown(); openHealthModal();"
+                    style="width:100%; text-align:left; background:transparent; border:none; border-radius:7px; padding:8px 10px; cursor:pointer; display:block;"
+                    onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-size:12.5px; font-weight:700; color:#191F28;">🩺 자산 건강도</span>
+                <span class="out-cnt-badge" id="healthTopBadge">0</span>
+              </div>
+              <div style="font-size:11px; color:#64748B; margin-top:2px;">인증서 만료 · 누락 이미지 · 경쟁사 6개월 노후 점검</div>
+            </button>
+            <div style="height:1px; background:#E5E8EB; margin:4px 6px;"></div>
+            <button type="button" onclick="openMcpModal('setup');"
+                    style="width:100%; text-align:left; background:transparent; border:none; border-radius:7px; padding:8px 10px; cursor:pointer; display:block;"
+                    onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-size:12.5px; font-weight:700; color:#191F28;">🔌 AI · MCP 설정</span>
+                <span class="out-cnt-badge" id="mcpStagingBadge" style="display:none;">0</span>
+              </div>
+              <div style="font-size:11px; color:#64748B; margin-top:2px;">로컬 MCP 자가 세팅(선택) · AI 초안 검수함</div>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="lh-top-toggle" id="outDockToggleBtn" title="생성된 제안서·엑셀 결과물 보관함" onclick="toggleOutputDock()">
+          <span>📦 결과물</span>
           <span class="out-cnt-badge" id="outTopCount">0</span>
         </button>
-        <button type="button" class="lh-top-toggle active" id="lhToggleBtn" onclick="toggleLocalHelper()">
-          <span>💡 가이드 패널</span>
-          <kbd>Ctrl+K</kbd>
+        <button type="button" class="lh-top-toggle active" id="lhToggleBtn" title="가이드 패널 열기/닫기 (단축키: Ctrl+K)" onclick="toggleLocalHelper()">
+          <span>💡 가이드</span>
         </button>
       </div>
     </header>
@@ -1651,13 +1677,91 @@
     </div>
   </div>
 
+  <!-- [Phase 2c] 선택형 로컬 MCP 자가 설정 & AI 초안 검수함 모달 -->
+  <div id="mcpModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.52); z-index:9000; align-items:center; justify-content:center;">
+    <div style="background:#fff; border-radius:12px; width:880px; max-width:95vw; max-height:90vh; overflow:auto; padding:20px 24px; box-shadow:0 20px 50px rgba(0,0,0,0.25);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <strong style="font-size:15px;">🔌 AI · 로컬 MCP 연동 설정</strong>
+          <span id="mcpCurrentModeBadge" style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:#F1F3F5; color:#495057;">루트 1: 채팅창 기본</span>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" id="mcpTabSetupBtn" class="btn-run" style="padding:4px 10px; font-size:12px;" onclick="switchMcpView('setup')">① 연동 모드 · 자가 설정</button>
+          <button type="button" id="mcpTabStagingBtn" class="btn-outline" style="padding:4px 10px; font-size:12px;" onclick="switchMcpView('staging')">② AI 초안 검수함</button>
+          <button type="button" class="btn-outline" style="padding:2px 8px;" onclick="closeMcpModal()">✕</button>
+        </div>
+      </div>
+
+      <div style="background:#F8FAFC; border-left:3px solid #191C22; border-radius:6px; padding:9px 12px; font-size:12px; color:#334155; line-height:1.5; margin-bottom:14px;">
+        <b>언제 쓰나요?</b> <b>MCP 서버가 없어도 기존처럼 채팅창 복사/붙여넣기(루트 1)로 모든 기능을 100% 사용할 수 있습니다.</b><br>
+        추후 로컬 Gemma 클라이언트(LM Studio 등)나 Claude Desktop·Cursor·Antigravity에 OxH Studio를 직접 연결하고 싶을 때만 아래 설정 JSON을 복사해 세팅하세요.
+      </div>
+
+      <!-- 서브뷰 1: 연동 모드 & 설정 JSON 생성기 -->
+      <div id="mcpSetupView">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px;">
+          <label style="border:1px solid #D1D6DB; border-radius:8px; padding:10px 12px; cursor:pointer; display:block;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <input type="radio" name="mcpModeRadio" id="mcpModeChat" value="chat_only" onchange="saveMcpMode('chat_only')" />
+              <strong style="font-size:13px;">루트 1 · 채팅창 복사/붙여넣기 (기본)</strong>
+            </div>
+            <div style="font-size:11.5px; color:#64748B; margin-top:4px;">MCP 세팅 없이 로컬 Gemma·웹 AI 채팅창과 복사/붙여넣기로 동작합니다.</div>
+          </label>
+          <label style="border:1px solid #D1D6DB; border-radius:8px; padding:10px 12px; cursor:pointer; display:block;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <input type="radio" name="mcpModeRadio" id="mcpModeLocal" value="local_mcp" onchange="saveMcpMode('local_mcp')" />
+              <strong style="font-size:13px;">루트 2 · 로컬 MCP 서버 연동 (선택)</strong>
+            </div>
+            <div style="font-size:11.5px; color:#64748B; margin-top:4px;">AI 클라이언트가 로컬 <code>mcp_server.py</code>를 통해 DB를 직접 조회하고 초안을 제출합니다.</div>
+          </label>
+        </div>
+
+        <div style="border:1px solid #E5E8EB; border-radius:8px; padding:12px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+            <strong style="font-size:13px;">현재 PC 기준 자동 생성된 MCP 설정 (표준 JSON)</strong>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn-outline" style="padding:3px 10px; font-size:12px;" onclick="runMcpSelfTestUi()">🩺 로컬 MCP 자가 점검</button>
+              <button type="button" class="btn-run" style="padding:3px 10px; font-size:12px;" onclick="copyMcpJsonSnippet()">📋 설정 JSON 복사</button>
+            </div>
+          </div>
+          <div id="mcpSelfTestResult" style="display:none; border:1px solid #CBD5E1; border-radius:6px; padding:7px 10px; font-size:12px; margin-bottom:8px;"></div>
+          <textarea id="mcpStandardJsonBox" class="input-text" rows="8" readonly style="width:100%; font-family:monospace; font-size:11.5px; background:#F8FAFC;"></textarea>
+          <div style="margin-top:6px; font-size:11.5px; color:#64748B;">
+            수동 실행 명령어: <input type="text" id="mcpCliCmdBox" readonly class="input-text" style="width:78%; font-family:monospace; font-size:11px; padding:2px 6px;" />
+          </div>
+        </div>
+
+        <div>
+          <strong style="font-size:12.5px; display:block; margin-bottom:6px;">제공되는 로컬 MCP 도구 8종 (쓰기 도구는 초안 검수함으로만 격리)</strong>
+          <div class="table-wrap" style="max-height:190px;">
+            <table class="db-table">
+              <thead><tr><th style="width:185px;">도구명</th><th style="width:80px;">권한</th><th>설명</th></tr></thead>
+              <tbody id="mcpToolsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 서브뷰 2: AI 초안 검수함 -->
+      <div id="mcpStagingView" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-size:12px; color:#475569;">MCP 쓰기 도구로 들어온 초안은 여기서 실무자가 확인·승인해야 마스터 DB에 반영됩니다.</span>
+          <button type="button" class="btn-outline" style="padding:3px 9px; font-size:11.5px;" onclick="loadMcpStagingList()">새로고침 ↻</button>
+        </div>
+        <div id="mcpStagingListBox" style="max-height:380px; overflow:auto;"></div>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/app.js?v=0.4"></script>
 
-  <script src="/static/sync_project_ui.js?v=0.3"></script>
+  <script src="/static/sync_project_ui.js?v=0.4"></script>
 
   <script src="/static/rfp_judge_ui.js?v=0.1"></script>
 
-  <script src="/static/competitor_ui.js?v=0.1"></script>
+  <script src="/static/competitor_ui.js?v=0.2"></script>
+
+  <script src="/static/mcp_ui.js?v=0.1"></script>
 
   <script src="/static/inline_ui_1.js?v=0.2"></script>
 

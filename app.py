@@ -30,6 +30,7 @@ from core.services import (
     competitor_service,
     export_service,
     health_service,
+    mcp_service,
     project_service,
     reference_service,
     rfp_judge_service,
@@ -1285,6 +1286,65 @@ async def api_competitor_bulk_import(req: CompetitorBulkImportRequest):
                 confidence=req.confidence,
                 source_detail=req.source_detail,
             )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ==============================================================================
+# [Phase 2c] 선택형 로컬 MCP 서버 설정 · 자가 점검 · 초안 검수함(Staging) API
+# ==============================================================================
+class McpModeRequest(BaseModel):
+    mode: str
+
+
+class McpReviewRequest(BaseModel):
+    reviewer_note: str = ""
+
+
+@app.get("/api/mcp/config")
+async def api_mcp_config():
+    with _db_conn() as conn:
+        return mcp_service.get_mcp_config_payload(conn)
+
+
+@app.post("/api/mcp/mode")
+async def api_mcp_set_mode(req: McpModeRequest):
+    try:
+        with _db_conn() as conn:
+            return mcp_service.set_mcp_mode(conn, req.mode)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/mcp/self-test")
+async def api_mcp_self_test():
+    return mcp_service.run_mcp_self_test(db_path=coredb.default_db_path())
+
+
+@app.get("/api/mcp/staging")
+async def api_mcp_list_staging(status: str = "pending"):
+    with _db_conn() as conn:
+        return {"items": mcp_service.list_staging_items(conn, status=status)}
+
+
+@app.post("/api/mcp/staging/{staging_id}/approve")
+async def api_mcp_approve_staging(staging_id: int, req: McpReviewRequest):
+    try:
+        with _db_conn() as conn:
+            return mcp_service.approve_staging_item(conn, staging_id, reviewer_note=req.reviewer_note)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/mcp/staging/{staging_id}/reject")
+async def api_mcp_reject_staging(staging_id: int, req: McpReviewRequest):
+    try:
+        with _db_conn() as conn:
+            return mcp_service.reject_staging_item(conn, staging_id, reviewer_note=req.reviewer_note)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

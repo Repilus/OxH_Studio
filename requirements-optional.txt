@@ -1,6 +1,5 @@
 # OxH Studio 선택 패키지 (해당 기능을 쓸 때만 설치)
 #   설치: python -m pip install -r requirements-optional.txt
-pandas>=2.0          # scripts/export_ref_excel.py (레거시 실적 추출 CLI · Phase 1에서 대체 예정)
 python-docx>=1.1     # scripts/harvest_spec_skeleton.py, auto_seed_func_db.py (.docx 규격서 표 추출)
 pdfplumber>=0.10     # scripts/harvest_spec_skeleton.py, auto_seed_func_db.py (.pdf 규격서 표 추출)
 pymupdf>=1.23        # scripts/build_compliance_index.py (고속 PDF 텍스트 추출, 없으면 pypdf로 자동 대체)

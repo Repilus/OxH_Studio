@@ -27,13 +27,15 @@ OxH Studio는 **0~9번 제안서·사전규격 자동화 워크플로우**와 **
 코드 저장소와 대용량 업무·컴플라이언스 데이터를 분리하여 Git 관리 부담을 줄이고 환경 이관을 쉽게 합니다.
 
 ### [A] SW 엔진 폴더 (`OxH_Studio`) — Git 관리 대상
-* 핵심 실행 파일: `app.py`, `Launcher.py`, `db_manager.py`, `workspace_resolver.py`, `compliance_manager.py`
+* 핵심 실행 파일: `app.py`, `Launcher.py`, `workspace_resolver.py`, `compliance_manager.py`
+* 도메인 서비스 계층 (`core/`): SQLite 연결·마이그레이션(`core/db.py`, `core/migrations/`), CRUD·동기화·다중 프로젝트·건강도·내보내기(`core/services/`), 저장 시점 검증기(`core/validators/`)
 * 경로 설정 파일: `workspace_config.json` (Git 관리 · 기본 `../OxH_Studio_Data`를 코드 폴더 기준으로 자동 연결). PC별로 다른 드라이브/경로를 쓰려면 같은 형식의 `workspace_config.local.json`을 만들면 우선 적용됩니다(Git 제외). 우선순위: 환경변수 `OXH_WORKSPACE_DIR` → `workspace_config.local.json` → `workspace_config.json` → 형제 폴더 `OxH_Studio_Data`
-* `scripts/`: 제안서 빌드·검증 스크립트 및 `build_compliance_index.py` 등 실행 스크립트
-* `web_ui/`: 대시보드 화면 (`index.html`, `style.css`, `app.js`, `inline_ui_*.js`, `vendor/xlsx.full.min.js` 로컬 번들 — 인터넷 연결 없이 동작)
+* `scripts/`: 제안서 빌드·검증 스크립트, `build_compliance_index.py`, `export_ref_excel.py`, `apply_sgnew_triage.py` 등 실행 스크립트
+* `web_ui/`: 대시보드 화면 (`index.html`, `style.css`, `app.js`, `sync_project_ui.js`, `inline_ui_*.js`, `vendor/xlsx.full.min.js` 로컬 번들 — 인터넷 연결 없이 동작)
 
-### [B] 데이터 워크스페이스 (`OxH_Studio_Data`) — Git 제외 · 로컬/드라이브 보관
-* `00_마스터DB_및_템플릿`: 제안서 자동화 마스터 DB(`.xlsx`) 및 가로·세로 A4 템플릿
+### [B] 데이터 워크스페이스 (`OxH_Studio_Data`) — Git 제외 · 로컬 보관
+* `00_마스터DB_및_템플릿`: **`oxh.db` (SQLite 단일 진실 원천 — 공용 자산·프로젝트·인증·컴플라이언스 통합)**, 읽기 전용 마스터 엑셀 보관본, 가로·세로 A4 템플릿
+* `projects/`: 입찰 사업별 원본·편집용 엑셀·결과물 보관 폴더 (`{PRJ-YYYY-NNN}_{사업명}/`)
 * `01_디자인원본_보관소`: 표준 도식 원본(`.pptx`), UI 원본, 추출후보 검수대기 폴더
 * `02_자동삽입용_이미지`: `DIAG` / `UI` / `CERT` 하위 `{Asset_Code}.png` 자산
 * `04_컴플라이언스_원본`: 컴플라이언스 원본 PDF 및 `compliance_master_v0.1.json` DB 저장소

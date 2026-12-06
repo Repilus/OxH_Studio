@@ -23,12 +23,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import compliance_manager as _cm_static
-import db_manager
 from core import db as coredb
 from core import sheet_map as sm
 from core.services import (
     catalog_service,
     export_service,
+    health_service,
     project_service,
     reference_service,
     snapshot_service,
@@ -366,6 +366,19 @@ class SyncApplyRisksRequest(BaseModel):
 
 class SyncRollbackRequest(BaseModel):
     backup_file: str
+
+
+class CertificationUpsertRequest(BaseModel):
+    code: str
+    name: str
+    issuer: Optional[str] = None
+    cert_number: Optional[str] = None
+    issued_at: Optional[str] = None
+    valid_until: Optional[str] = None
+    asset_code: Optional[str] = None
+    product_code: Optional[str] = None
+    status: Optional[str] = "verified"
+    note: Optional[str] = None
 
 
 @app.get("/")
@@ -755,6 +768,38 @@ async def api_sync_rollback(req: SyncRollbackRequest):
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# =====================================================================
+# Phase 1d: 자산 건강도 진단 & 인증(certification) 관리
+# =====================================================================
+@app.get("/api/health/assets")
+async def api_asset_health():
+    try:
+        with _db_conn() as conn:
+            return health_service.evaluate_asset_health(conn, auto_images_dir=TARGET_DIRS["auto_images"])
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/certifications")
+async def api_list_certifications():
+    try:
+        with _db_conn() as conn:
+            items = health_service.list_certifications(conn)
+        return {"count": len(items), "items": items}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/certifications")
+async def api_upsert_certification(req: CertificationUpsertRequest):
+    try:
+        payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+        with _db_conn() as conn:
+            return health_service.upsert_certification(conn, payload)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 

@@ -97,6 +97,12 @@
                 onclick="openSyncModal()">
           <span>📊 엑셀 일괄편집</span>
         </button>
+        <button type="button" class="lh-top-toggle" id="assetHealthBtn"
+                title="인증서 만료, 누락 이미지, 미검수 축약본 등 DB 건강 상태를 한눈에 점검합니다."
+                onclick="openHealthModal()">
+          <span>🩺 자산 건강도</span>
+          <span class="out-cnt-badge" id="healthTopBadge">0</span>
+        </button>
         <div class="status-pill" id="serverStatus">ALL 11 MODULES READY</div>
         <button type="button" class="lh-top-toggle" id="outDockToggleBtn" onclick="toggleOutputDock()">
           <span>📦 결과물 보관함</span>
@@ -1481,9 +1487,36 @@
     </div>
   </div>
 
+  <!-- [Phase 1d] 자산 건강도 진단 모달 -->
+  <div id="assetHealthModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.52); z-index:9000; align-items:center; justify-content:center;">
+    <div style="background:#fff; border-radius:12px; width:820px; max-width:94vw; max-height:88vh; overflow:auto; padding:20px 24px; box-shadow:0 20px 50px rgba(0,0,0,0.25);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:15px;">🩺 자산 건강도 진단 (노후화 · 누락 · 미검수 점검)</strong>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn-outline" style="padding:3px 10px; font-size:12px;" onclick="loadAssetHealth(true)">새로고침 ↻</button>
+          <button type="button" class="btn-outline" style="padding:2px 8px;" onclick="closeHealthModal()">✕</button>
+        </div>
+      </div>
+      <div style="background:#F8FAFC; border-left:3px solid #191C22; border-radius:6px; padding:9px 12px; font-size:12px; color:#334155; line-height:1.5; margin-bottom:14px;">
+        <b>언제 쓰나요?</b> 입찰 전이나 주기적 자산 정비 시 눌러 인증서 만료·누락 이미지·미검수 축약본을 한 번에 확인하세요.
+        축약 제목·본문은 <a href="#" onclick="closeHealthModal(); openSyncModal(); return false;" style="color:#2563EB; font-weight:700;">[📊 엑셀 일괄편집]</a>에서 한꺼번에 수정할 수 있습니다.
+      </div>
+      <div id="healthSummaryGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-bottom:14px;"></div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;" id="healthTabBar">
+        <button type="button" class="btn-outline" onclick="renderHealthDetail('cert_issues')">인증서 만료/누락</button>
+        <button type="button" class="btn-outline" onclick="renderHealthDetail('missing_images')">누락 이미지</button>
+        <button type="button" class="btn-outline" onclick="renderHealthDetail('short_text_gaps')">축약본 미검수</button>
+        <button type="button" class="btn-outline" onclick="renderHealthDetail('unmapped_ref_products')">제품 미연결 실적</button>
+        <button type="button" class="btn-outline" onclick="renderHealthDetail('orphan_images')">미연결(고아) 파일</button>
+        <button type="button" class="btn-outline" onclick="renderHealthDetail('unreviewed_assets')">미검수 자산</button>
+      </div>
+      <div id="healthDetailBox" class="table-wrap" style="max-height:320px; border:1px solid #E5E8EB; border-radius:8px; padding:8px; font-size:12px;"></div>
+    </div>
+  </div>
+
   <script src="/static/app.js?v=0.4"></script>
 
-  <script src="/static/sync_project_ui.js?v=0.1"></script>
+  <script src="/static/sync_project_ui.js?v=0.2"></script>
 
   <script src="/static/inline_ui_1.js?v=0.2"></script>
 

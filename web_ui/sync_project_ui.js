@@ -229,4 +229,66 @@ async function rollbackLastSync() {
 
 document.addEventListener('DOMContentLoaded', () => {
   refreshProjectSelector();
+  loadAssetHealth(false);
 });
+
+/* Phase 1d: 자산 건강도 진단 모달 */
+let _healthCache = null;
+
+function openHealthModal() {
+  const m = document.getElementById('assetHealthModal');
+  if (m) m.style.display = 'flex';
+  loadAssetHealth(true);
+}
+function closeHealthModal() {
+  const m = document.getElementById('assetHealthModal');
+  if (m) m.style.display = 'none';
+}
+
+async function loadAssetHealth(renderModal = false) {
+  try {
+    const res = await fetch('/api/health/assets');
+    if (!res.ok) return;
+    _healthCache = await res.json();
+    const badge = document.getElementById('healthTopBadge');
+    if (badge) badge.textContent = String(_healthCache.summary?.total_attention ?? 0);
+    if (!renderModal) return;
+
+    const s = _healthCache.summary || {};
+    const cards = [
+      ['인증서 만료/누락', s.cert_issues, '#E03131'],
+      ['누락 이미지', s.missing_images, '#D9480F'],
+      ['축약본 미검수', s.short_text_gaps, '#E67700'],
+      ['미검수 자산', s.unreviewed_assets, '#495057'],
+      ['미연결(고아) 파일', s.orphan_images, '#495057'],
+      ['제품 미연결 실적', s.unmapped_ref_products, '#1971C2'],
+      ['재검증 주기 초과', s.stale_reviews, '#7048E8']
+    ];
+    const grid = document.getElementById('healthSummaryGrid');
+    if (grid) {
+      grid.innerHTML = cards.map(([lbl, val, clr]) =>
+        `<div style="background:#F8F9FA; border:1px solid #E5E8EB; border-radius:8px; padding:10px 12px;">
+           <div style="font-size:11.5px; color:#4E5968;">${lbl}</div>
+           <div style="font-size:20px; font-weight:800; color:${val > 0 ? clr : '#0CA678'}; margin-top:2px;">${val ?? 0}</div>
+         </div>`
+      ).join('');
+    }
+    renderHealthDetail('cert_issues');
+  } catch (e) {
+    console.warn('[Health] 로드 실패:', e);
+  }
+}
+
+function renderHealthDetail(key) {
+  const box = document.getElementById('healthDetailBox');
+  if (!box || !_healthCache) return;
+  const rows = (_healthCache.details && _healthCache.details[key]) || [];
+  if (!rows.length) {
+    box.innerHTML = '<div style="padding:18px; text-align:center; color:#0CA678; font-weight:600;">✅ 해당 항목에 이상이 없습니다.</div>';
+    return;
+  }
+  const cols = Object.keys(rows[0]);
+  const thead = `<thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>`;
+  const tbody = `<tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${r[c] ?? ''}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  box.innerHTML = `<table class="db-table">${thead}${tbody}</table>`;
+}

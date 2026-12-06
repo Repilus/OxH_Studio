@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 OxH Studio (Engineered by odt.)
-Module: compliance_manager.py (파일명 고정 · 버전은 MODULE_VERSION 및 Git 이력으로 관리)
-Description: 대용량(1만~5만 건+) 초고속 보안 컴플라이언스 마스터 DB 매니저
-             - [성능 핵심 1] 파일 mtime 감지 기반 인메모리(RAM) 캐싱: 매 검색마다 수십 MB JSON 디스크 파싱 제거
-             - [성능 핵심 2] 사전 정규화 검색 인덱스(_search_blob) & O(1) 단건 조회 맵(_id_map) 내장
-             - [성능 핵심 3] 목록용 경량 응답(원문 제외) + 서버 페이징(offset/limit) 지원으로 브라우저 렌더링 부하 99% 절감
-Version: v0.4
+Module: compliance_manager.py (Phase 1d — SQLite SSoT 통합 버전)
+Description: 보안 컴플라이언스 마스터 DB 매니저
+             - 저장소: oxh.db (compliance_clause 테이블, Phase 1d 통합)
+             - 최초 1회 자동 이관: compliance_clause가 비어 있고 기존 compliance_master_v0.1.json이 있으면 자동 이관
+             - 기존 app.py / scripts/build_compliance_index.py 메서드 시그니처 100% 호환
+Version: v0.5
 """
 
 import json
@@ -14,9 +14,11 @@ import os
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
-MODULE_VERSION = "v0.4"
+from core import db as coredb
+
+MODULE_VERSION = "v0.5 (SQLite)"
 
 COMPLIANCE_DOMAINS = [
     "① 공공 망분리·N2SF",
@@ -98,19 +100,33 @@ def build_source_line(
     return f"출처: {loc} / {doc} ({ym}) / {page_part}"
 
 
-class ComplianceManager:
-    """OxH Studio [10. 보안 컴플라이언스 DB] 대용량 인메모리 캐시 매니저 (v0.4)"""
+def _build_search_blob(it: Dict) -> str:
+    return " ".join([
+        str(it.get("comp_id", "")),
+        str(it.get("control_code", "")),
+        str(it.get("title", "")),
+        str(it.get("verbatim_text", "")),
+        str(it.get("analysis_point", "")),
+        str(it.get("source_line", "")),
+        " ".join(it.get("product_tags") or []),
+    ]).lower()
 
-    def __init__(self, data_root: Optional[str] = None, db_filename: str = "compliance_master_v0.1.json"):
+
+class ComplianceManager:
+    """OxH Studio [10. 보안 컴플라이언스 DB] SQLite SSoT 매니저 (v0.5)"""
+
+    def __init__(
+        self,
+        data_root: Optional[str] = None,
+        db_filename: str = "compliance_master_v0.1.json",
+        sqlite_path: Optional[Path] = None,
+    ):
         self.data_dir = self._resolve_compliance_dir(data_root)
-        self.db_path = self.data_dir / db_filename
-        self._cached_mtime_ns: int = -1
-        self._cached_items: List[Dict] = []
-        self._id_map: Dict[str, Dict] = {}
-        self._search_blobs: List[str] = []
-        self._direct_count: int = 0
-        self._similar_count: int = 0
-        self._ensure_storage()
+        self.legacy_json_path = self.data_dir / db_filename
+        self.sqlite_path = Path(sqlite_path) if sqlite_path else coredb.default_db_path()
+        self.db_path = self.sqlite_path  # 메타 API 호환
+        self._data_root = data_root
+        self._bootstrap_from_legacy_json()
 
     @staticmethod
     def _resolve_compliance_dir(data_root: Optional[str] = None) -> Path:
@@ -127,102 +143,54 @@ class ComplianceManager:
             base = sibling_data if sibling_data.exists() else (candidate_parent / "OxH_Studio_Data")
         return base / "04_컴플라이언스_원본"
 
-    def _ensure_storage(self) -> None:
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        if not self.db_path.exists():
-            initial_payload = {
-                "meta": {
-                    "schema_version": "v0.4",
-                    "system": "OxH Studio (Engineered by odt.)",
-                    "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    "total_count": 0,
-                },
-                "items": [],
-            }
-            self._write_json(initial_payload)
+    def _connect(self):
+        return coredb.connect(self.sqlite_path)
 
     def _invalidate_cache(self) -> None:
-        self._cached_mtime_ns = -1
+        pass  # SQLite 직접 조회이므로 별도 캐시 무효화 불필요 (app.py 호환 유지)
 
-    def _refresh_cache_if_needed(self) -> None:
-        """디스크 파일의 수정 시각(mtime_ns)이 바뀐 경우에만 1회 파싱하여 RAM 인덱스를 갱신합니다."""
-        if not self.db_path.exists():
-            self._ensure_storage()
-        stat = self.db_path.stat()
-        if stat.st_mtime_ns == self._cached_mtime_ns:
-            return
+    def _bootstrap_from_legacy_json(self) -> None:
+        """compliance_clause가 비어 있고 기존 JSON 파일이 있으면 최초 1회 자동 이관."""
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        conn = self._connect()
+        try:
+            cnt = conn.execute("SELECT COUNT(*) FROM compliance_clause").fetchone()[0]
+            if cnt == 0 and self.legacy_json_path.is_file():
+                try:
+                    payload = json.loads(self.legacy_json_path.read_text(encoding="utf-8"))
+                    items = payload.get("items") or []
+                    if items:
+                        self._bulk_upsert_in_conn(conn, items, replace_auto=False)
+                except Exception:
+                    pass
+        finally:
+            conn.close()
 
-        with open(self.db_path, "r", encoding="utf-8") as f:
-            payload = json.load(f)
-
-        raw_items = payload.get("items", [])
-        items: List[Dict] = []
-        id_map: Dict[str, Dict] = {}
-        blobs: List[str] = []
-        direct_cnt = 0
-
-        for it in raw_items:
-            it["product_tags"] = normalize_product_tags(it.get("product_tags"))
-            if it.get("match_type") != "(유사)":
-                direct_cnt += 1
-            cid = str(it.get("comp_id", ""))
-            items.append(it)
-            if cid:
-                id_map[cid] = it
-            blobs.append(
-                " ".join([
-                    cid,
-                    str(it.get("control_code", "")),
-                    str(it.get("title", "")),
-                    str(it.get("verbatim_text", "")),
-                    str(it.get("analysis_point", "")),
-                    str(it.get("source_line", "")),
-                    " ".join(it["product_tags"]),
-                ]).lower()
-            )
-
-        self._cached_items = items
-        self._id_map = id_map
-        self._search_blobs = blobs
-        self._direct_count = direct_cnt
-        self._similar_count = len(items) - direct_cnt
-        self._cached_mtime_ns = stat.st_mtime_ns
-
-    def _read_json(self) -> Dict:
-        if not self.db_path.exists():
-            self._ensure_storage()
-        with open(self.db_path, "r", encoding="utf-8") as f:
-            return json.load(f)
-
-    def _write_json(self, payload: Dict) -> None:
-        payload.setdefault("meta", {})
-        payload["meta"]["schema_version"] = "v0.4"
-        payload["meta"]["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        payload["meta"]["total_count"] = len(payload.get("items", []))
-        with open(self.db_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-        self._invalidate_cache()
-
-    def get_stats(self) -> Dict[str, int]:
-        self._refresh_cache_if_needed()
+    @staticmethod
+    def _row_to_item(r) -> Dict:
+        try:
+            tags = json.loads(r["product_tags_json"] or "[]")
+        except Exception:
+            tags = ["공통·인증·제도"]
         return {
-            "total_count": len(self._cached_items),
-            "direct_count": self._direct_count,
-            "similar_count": self._similar_count,
+            "comp_id": r["comp_id"],
+            "control_code": r["control_code"],
+            "title": r["title"],
+            "domain": r["domain"],
+            "product_tags": normalize_product_tags(tags),
+            "match_type": r["match_type"],
+            "verbatim_text": r["verbatim_text"],
+            "analysis_point": r["analysis_point"] or "",
+            "location": r["location"] or "보안 컴플라이언스 정리",
+            "doc_name": r["doc_name"] or "",
+            "pub_ym": r["pub_ym"] or "",
+            "page": r["page"] or "",
+            "section": r["section"] or "",
+            "source_line": r["source_line"] or "",
         }
-
-    def load_items(self) -> List[Dict]:
-        self._refresh_cache_if_needed()
-        return self._cached_items
-
-    def get_item_by_id(self, comp_id: str) -> Optional[Dict]:
-        """O(1) 해시맵 단건 조회 (상세 뷰어 클릭 시 1ms 미만 응답)"""
-        self._refresh_cache_if_needed()
-        return self._id_map.get(comp_id)
 
     @staticmethod
     def _to_light_item(it: Dict) -> Dict:
-        """좌측 테이블 렌더링에 필요한 가벼운 메타데이터만 추출 (대용량 원문 제외)"""
         return {
             "comp_id": it.get("comp_id", ""),
             "control_code": it.get("control_code", ""),
@@ -234,38 +202,63 @@ class ComplianceManager:
             "has_analysis": bool((it.get("analysis_point") or "").strip()),
         }
 
-    def _filter_indices(
+    def get_stats(self) -> Dict[str, int]:
+        conn = self._connect()
+        try:
+            total = conn.execute("SELECT COUNT(*) FROM compliance_clause").fetchone()[0]
+            similar = conn.execute("SELECT COUNT(*) FROM compliance_clause WHERE match_type = '(유사)'").fetchone()[0]
+            return {"total_count": total, "direct_count": total - similar, "similar_count": similar}
+        finally:
+            conn.close()
+
+    def load_items(self) -> List[Dict]:
+        conn = self._connect()
+        try:
+            rows = conn.execute("SELECT * FROM compliance_clause ORDER BY comp_id").fetchall()
+            return [self._row_to_item(r) for r in rows]
+        finally:
+            conn.close()
+
+    def get_item_by_id(self, comp_id: str) -> Optional[Dict]:
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT * FROM compliance_clause WHERE comp_id = ?", (comp_id,)).fetchone()
+            return self._row_to_item(row) if row else None
+        finally:
+            conn.close()
+
+    def _query_filtered(
         self,
         keyword: str = "",
         domains: Optional[List[str]] = None,
         products: Optional[List[str]] = None,
         include_similar: bool = True,
-    ) -> List[int]:
-        self._refresh_cache_if_needed()
+    ) -> List[Dict]:
+        clauses = []
+        params: list = []
+        if not include_similar:
+            clauses.append("match_type <> '(유사)'")
+        if domains:
+            placeholders = ",".join("?" for _ in domains)
+            clauses.append(f"domain IN ({placeholders})")
+            params.extend(domains)
         kw_tokens = [t for t in (keyword or "").strip().lower().split() if t]
-        dom_set = set(domains) if domains else None
-        prod_set = set(products) if products else None
+        for tok in kw_tokens:
+            clauses.append("search_blob LIKE ?")
+            params.append(f"%{tok}%")
 
-        matched_indices: List[int] = []
-        items = self._cached_items
-        blobs = self._search_blobs
+        where_sql = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        conn = self._connect()
+        try:
+            rows = conn.execute(f"SELECT * FROM compliance_clause{where_sql} ORDER BY comp_id", params).fetchall()
+        finally:
+            conn.close()
 
-        for idx, item in enumerate(items):
-            if not include_similar and item.get("match_type") == "(유사)":
-                continue
-            if dom_set and item.get("domain") not in dom_set:
-                continue
-            if prod_set:
-                item_tags = item.get("product_tags") or []
-                if not any(p in prod_set for p in item_tags):
-                    continue
-            if kw_tokens:
-                blob = blobs[idx]
-                if not all(tok in blob for tok in kw_tokens):
-                    continue
-            matched_indices.append(idx)
-
-        return matched_indices
+        items = [self._row_to_item(r) for r in rows]
+        if products:
+            prod_set = set(products)
+            items = [it for it in items if any(p in prod_set for p in it["product_tags"])]
+        return items
 
     def search_items(
         self,
@@ -274,9 +267,7 @@ class ComplianceManager:
         products: Optional[List[str]] = None,
         include_similar: bool = True,
     ) -> List[Dict]:
-        """전체 필드 반환 (노션 .md 전체 내보내기 등 호환용)"""
-        indices = self._filter_indices(keyword, domains, products, include_similar)
-        return [self._cached_items[i] for i in indices]
+        return self._query_filtered(keyword, domains, products, include_similar)
 
     def search_items_paged(
         self,
@@ -288,18 +279,12 @@ class ComplianceManager:
         limit: int = 100,
         light: bool = True,
     ) -> Dict:
-        """웹 UI 전용 초고속 페이징 + 경량 프로젝션 검색"""
-        indices = self._filter_indices(keyword, domains, products, include_similar)
-        total_matched = len(indices)
+        matched = self._query_filtered(keyword, domains, products, include_similar)
+        total_matched = len(matched)
         safe_offset = max(0, offset)
         safe_limit = max(1, min(limit, 500))
-        sliced_indices = indices[safe_offset : safe_offset + safe_limit]
-
-        if light:
-            page_items = [self._to_light_item(self._cached_items[i]) for i in sliced_indices]
-        else:
-            page_items = [self._cached_items[i] for i in sliced_indices]
-
+        sliced = matched[safe_offset : safe_offset + safe_limit]
+        page_items = [self._to_light_item(it) for it in sliced] if light else sliced
         return {
             "total_matched": total_matched,
             "offset": safe_offset,
@@ -318,7 +303,7 @@ class ComplianceManager:
         item["match_type"] = "(유사)" if "유사" in match_type else "직접근거"
         item["product_tags"] = normalize_product_tags(item.get("product_tags"))
 
-        if "source_line" in item and item["source_line"]:
+        if item.get("source_line"):
             one_line = " ".join(str(item["source_line"]).splitlines()).strip()
             one_line = re.sub(r"\.(pdf|hwp|hwpx|docx)\s*\(", " (", one_line, flags=re.IGNORECASE)
             item["source_line"] = one_line
@@ -332,75 +317,88 @@ class ComplianceManager:
             )
         return item
 
+    def _upsert_one_in_conn(self, conn, prepared: Dict, now: str) -> None:
+        blob = _build_search_blob(prepared)
+        tags_json = json.dumps(prepared["product_tags"], ensure_ascii=False)
+        conn.execute(
+            "INSERT INTO compliance_clause ("
+            "comp_id, control_code, title, domain, product_tags_json, match_type, verbatim_text, "
+            "analysis_point, location, doc_name, pub_ym, page, section, source_line, search_blob, created_at, updated_at"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(comp_id) DO UPDATE SET "
+            "control_code=excluded.control_code, title=excluded.title, domain=excluded.domain, "
+            "product_tags_json=excluded.product_tags_json, match_type=excluded.match_type, "
+            "verbatim_text=excluded.verbatim_text, analysis_point=excluded.analysis_point, "
+            "location=excluded.location, doc_name=excluded.doc_name, pub_ym=excluded.pub_ym, "
+            "page=excluded.page, section=excluded.section, source_line=excluded.source_line, "
+            "search_blob=excluded.search_blob, updated_at=excluded.updated_at",
+            (
+                prepared["comp_id"],
+                str(prepared.get("control_code") or ""),
+                str(prepared.get("title") or ""),
+                str(prepared.get("domain") or COMPLIANCE_DOMAINS[0]),
+                tags_json,
+                prepared["match_type"],
+                str(prepared.get("verbatim_text") or ""),
+                str(prepared.get("analysis_point") or ""),
+                str(prepared.get("location") or "보안 컴플라이언스 정리"),
+                str(prepared.get("doc_name") or ""),
+                str(prepared.get("pub_ym") or ""),
+                str(prepared.get("page") or ""),
+                str(prepared.get("section") or ""),
+                str(prepared.get("source_line") or ""),
+                blob,
+                now,
+                now,
+            ),
+        )
+
     def upsert_item(self, item: Dict) -> Dict:
-        payload = self._read_json()
-        items = payload.get("items", [])
-        prepared = self._prepare_item(dict(item), len(items) + 1)
-        cid = prepared["comp_id"]
+        conn = self._connect()
+        try:
+            cnt = conn.execute("SELECT COUNT(*) FROM compliance_clause").fetchone()[0]
+            prepared = self._prepare_item(dict(item), cnt + 1)
+            now = coredb.now_iso()
+            with coredb.transaction(conn):
+                self._upsert_one_in_conn(conn, prepared, now)
+            return prepared
+        finally:
+            conn.close()
 
-        updated = False
-        for idx, existing in enumerate(items):
-            if existing.get("comp_id") == cid:
-                items[idx] = {**existing, **prepared}
-                updated = True
-                break
-        if not updated:
-            items.append(prepared)
-
-        payload["items"] = items
-        self._write_json(payload)
-        return prepared
+    def _bulk_upsert_in_conn(self, conn, new_items: List[Dict], replace_auto: bool = False) -> int:
+        saved_notes = {
+            r[0]: r[1]
+            for r in conn.execute("SELECT comp_id, analysis_point FROM compliance_clause WHERE analysis_point <> ''").fetchall()
+        }
+        now = coredb.now_iso()
+        with coredb.transaction(conn):
+            if replace_auto:
+                conn.execute("DELETE FROM compliance_clause WHERE comp_id LIKE 'AUTO-%'")
+            seq = conn.execute("SELECT COUNT(*) FROM compliance_clause").fetchone()[0] + 1
+            for raw in new_items:
+                prepared = self._prepare_item(dict(raw), seq)
+                cid = prepared["comp_id"]
+                if not prepared.get("analysis_point") and cid in saved_notes:
+                    prepared["analysis_point"] = saved_notes[cid]
+                self._upsert_one_in_conn(conn, prepared, now)
+                seq += 1
+        return conn.execute("SELECT COUNT(*) FROM compliance_clause").fetchone()[0]
 
     def bulk_upsert(self, new_items: List[Dict], replace_auto: bool = False) -> int:
-        payload = self._read_json()
-        raw_existing = payload.get("items", [])
-
-        saved_notes: Dict[str, str] = {
-            str(x.get("comp_id")): x.get("analysis_point", "")
-            for x in raw_existing
-            if x.get("comp_id") and x.get("analysis_point")
-        }
-
-        if replace_auto:
-            existing_items = [
-                self._prepare_item(dict(x), i + 1)
-                for i, x in enumerate(raw_existing)
-                if not str(x.get("comp_id", "")).startswith("AUTO-")
-            ]
-        else:
-            existing_items = [self._prepare_item(dict(x), i + 1) for i, x in enumerate(raw_existing)]
-
-        index_map: Dict[str, int] = {
-            str(x.get("comp_id")): i for i, x in enumerate(existing_items) if x.get("comp_id")
-        }
-
-        seq = len(existing_items) + 1
-        for raw in new_items:
-            prepared = self._prepare_item(dict(raw), seq)
-            cid = prepared["comp_id"]
-            if not prepared.get("analysis_point") and cid in saved_notes:
-                prepared["analysis_point"] = saved_notes[cid]
-
-            if cid in index_map:
-                pos = index_map[cid]
-                existing_items[pos] = {**existing_items[pos], **prepared}
-            else:
-                index_map[cid] = len(existing_items)
-                existing_items.append(prepared)
-                seq += 1
-
-        payload["items"] = existing_items
-        self._write_json(payload)
-        return len(existing_items)
+        conn = self._connect()
+        try:
+            return self._bulk_upsert_in_conn(conn, new_items, replace_auto=replace_auto)
+        finally:
+            conn.close()
 
     def delete_item(self, comp_id: str) -> bool:
-        payload = self._read_json()
-        before = len(payload.get("items", []))
-        payload["items"] = [x for x in payload.get("items", []) if x.get("comp_id") != comp_id]
-        if len(payload["items"]) < before:
-            self._write_json(payload)
-            return True
-        return False
+        conn = self._connect()
+        try:
+            with coredb.transaction(conn):
+                cur = conn.execute("DELETE FROM compliance_clause WHERE comp_id = ?", (comp_id,))
+            return cur.rowcount > 0
+        finally:
+            conn.close()
 
     @staticmethod
     def format_clipboard_text(item: Dict, include_analysis: bool = False) -> str:
@@ -419,7 +417,7 @@ class ComplianceManager:
     def export_notion_markdown(
         items: List[Dict],
         doc_title: str = "보안 컴플라이언스 근거 정리",
-        version: str = "v0.4",
+        version: str = "v0.5",
     ) -> str:
         now_str = datetime.now().strftime("%Y-%m-%d")
         md_lines = [

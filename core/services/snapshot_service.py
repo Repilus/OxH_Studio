@@ -111,12 +111,32 @@ def build_snapshot(conn, template_path: Path, out_path: Path, project_code: Opti
     wb = openpyxl.load_workbook(template_path, data_only=False)
     stats: Dict[str, int] = {}
     try:
-        # 공용 자산 (deprecated 제외 — 1a 이관 직후에는 deprecated 0건이므로 기존과 완전 동일)
+        # 공용 자산 (deprecated 제외, project_only는 현재 프로젝트 소속만 포함 + feature_override 합성)
+        pid = proj["id"]
         assets = [dict(r) for r in conn.execute("SELECT * FROM asset WHERE status <> 'deprecated' ORDER BY COALESCE(sheet_row, 999999), code").fetchall()]
         valid = {a["code"]: a["valid_until"] for a in assets}
         stats["asset"] = _write_sheet(wb[sm.ASSET["sheet"]], assets, sm.ASSET["cols"], "sheet_row")
 
-        feats = [dict(r) for r in conn.execute("SELECT * FROM feature WHERE status <> 'deprecated' ORDER BY COALESCE(sheet_row, 999999), code").fetchall()]
+        feats = [
+            dict(r) for r in conn.execute(
+                "SELECT * FROM feature WHERE status IN ('verified', 'draft') "
+                "OR (status = 'project_only' AND (origin_project_id IS NULL OR origin_project_id = ?)) "
+                "ORDER BY COALESCE(sheet_row, 999999), code",
+                (pid,),
+            ).fetchall()
+        ]
+        # 사업별 문구 덮어쓰기(feature_override) 적용 (마스터 DB 원본은 무변경)
+        try:
+            ov_map = {r["feature_code"]: dict(r) for r in project_repo.list_overrides(conn, pid)}
+        except Exception:
+            ov_map = {}
+        for f in feats:
+            ov = ov_map.get(f["code"])
+            if ov:
+                for col in ("category_m", "key_message", "detail_body", "title_short", "body_short", "diagram_guide"):
+                    if ov.get(col) is not None:
+                        f[col] = ov[col]
+
         stats["feature"] = _write_sheet(
             wb[sm.FEATURE["sheet"]], feats, sm.FEATURE["cols"], "sheet_row",
             derived=lambda f: {"Valid_Until": valid.get(f["asset_code"]) if f.get("asset_code") else None},
@@ -133,7 +153,6 @@ def build_snapshot(conn, template_path: Path, out_path: Path, project_code: Opti
         stats["reference"] = _write_sheet(wb[sm.REFERENCE["sheet"]], refs, sm.REFERENCE["cols"], "sheet_row")
 
         # 프로젝트 범위
-        pid = proj["id"]
         reqs = [dict(r) for r in repo.fetch_all(conn, "requirement", {"project_id": pid}, order_by=["sort", "id"])]
         stats["requirement"] = _write_sheet(wb[sm.REQUIREMENT["sheet"]], reqs, sm.REQUIREMENT["cols"], "sort")
 

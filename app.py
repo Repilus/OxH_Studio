@@ -32,6 +32,7 @@ from core.services import (
     project_service,
     reference_service,
     snapshot_service,
+    sync_service,
     taxonomy_service,
 )
 from core.validators.save_validator import ValidationError
@@ -329,6 +330,44 @@ class ExportHrPptxRequest(BaseModel):
     hr_ids: List[str]
 
 
+class CreateProjectRequest(BaseModel):
+    name: str
+    client_name: Optional[str] = ""
+    target_product: Optional[str] = "SecureGate V4.0"
+    page_format: Optional[str] = "세로 A4"
+
+
+class SwitchProjectRequest(BaseModel):
+    project_code: str
+
+
+class ProjectStatusRequest(BaseModel):
+    status: str
+
+
+class FeatureOverrideRequest(BaseModel):
+    feature_code: str
+    fields: Dict[str, Any]
+
+
+class PromoteFeatureRequest(BaseModel):
+    new_code: Optional[str] = None
+
+
+class SyncExportRequest(BaseModel):
+    scope: str = "all"
+    project_code: Optional[str] = None
+
+
+class SyncApplyRisksRequest(BaseModel):
+    items: List[Dict[str, Any]]
+    project_code: Optional[str] = None
+
+
+class SyncRollbackRequest(BaseModel):
+    backup_file: str
+
+
 @app.get("/")
 @app.get("/index.html")
 async def serve_dashboard():
@@ -564,6 +603,158 @@ async def api_get_audit_log(entity: Optional[str] = Query(default=None), limit: 
         with _db_conn() as conn:
             items = catalog_service.list_audit_log(conn, entity=entity, limit=limit)
         return {"count": len(items), "items": items}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# =====================================================================
+# Phase 1c: 다중 프로젝트 관리 · 사업별 Override · 승격 · Excel 양방향 동기화
+# =====================================================================
+@app.get("/api/projects")
+async def api_list_projects(include_archived: bool = Query(default=False)):
+    try:
+        with _db_conn() as conn:
+            return project_service.list_projects(conn, include_archived=include_archived)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/projects")
+async def api_create_project(req: CreateProjectRequest):
+    try:
+        with _db_conn() as conn:
+            return project_service.create_project(
+                conn,
+                name=req.name,
+                client_name=req.client_name or "",
+                target_product=req.target_product or "SecureGate V4.0",
+                page_format=req.page_format or "세로 A4",
+                workspace_root=WORKSPACE_DIR,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/projects/active")
+async def api_switch_active_project(req: SwitchProjectRequest):
+    try:
+        with _db_conn() as conn:
+            return project_service.switch_active_project(conn, req.project_code)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/projects/{project_code}/status")
+async def api_set_project_status(project_code: str, req: ProjectStatusRequest):
+    try:
+        with _db_conn() as conn:
+            return project_service.set_project_status(conn, project_code, req.status)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/projects/overrides")
+async def api_list_overrides(project_code: Optional[str] = Query(default=None)):
+    try:
+        with _db_conn() as conn:
+            return project_service.list_feature_overrides(conn, project_code=project_code)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/projects/overrides")
+async def api_upsert_override(req: FeatureOverrideRequest):
+    try:
+        with _db_conn() as conn:
+            return project_service.upsert_feature_override(conn, req.feature_code, req.fields)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/projects/overrides/{feature_code}")
+async def api_delete_override(feature_code: str):
+    try:
+        with _db_conn() as conn:
+            return project_service.delete_feature_override(conn, feature_code)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/features/{feature_code}/promote")
+async def api_promote_feature(feature_code: str, req: PromoteFeatureRequest):
+    try:
+        with _db_conn() as conn:
+            return project_service.promote_feature(conn, feature_code, new_code=req.new_code)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/sync/export")
+async def api_sync_export(req: SyncExportRequest):
+    try:
+        tpl_path = find_master_db_file(TARGET_DIRS["master_db"], sm.MASTER_EXCEL_NAME)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_name = f"편집용_동기화_{req.scope}_{ts}.xlsx"
+        out_path = TARGET_DIRS["output"] / out_name
+        with _db_conn() as conn:
+            info = sync_service.export_for_edit(
+                conn, tpl_path, out_path, scope=req.scope, project_code=req.project_code
+            )
+        info["download_url"] = f"/api/download/output?rel_path={quote(out_path.name)}"
+        return info
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/sync/import")
+async def api_sync_import(file: UploadFile = File(...), project_code: Optional[str] = Form(None)):
+    try:
+        content = await file.read()
+        with _db_conn() as conn:
+            return sync_service.import_from_excel(
+                conn,
+                content,
+                backup_dir=TARGET_DIRS["backup"],
+                auto_images_dir=TARGET_DIRS["auto_images"],
+                project_code=project_code,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/sync/apply-risks")
+async def api_sync_apply_risks(req: SyncApplyRisksRequest):
+    try:
+        with _db_conn() as conn:
+            return sync_service.apply_selected_risks(
+                conn,
+                req.items,
+                backup_dir=TARGET_DIRS["backup"],
+                auto_images_dir=TARGET_DIRS["auto_images"],
+                project_code=req.project_code,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/sync/rollback")
+async def api_sync_rollback(req: SyncRollbackRequest):
+    try:
+        return sync_service.rollback_sync(
+            coredb.default_db_path(), TARGET_DIRS["backup"], req.backup_file
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 

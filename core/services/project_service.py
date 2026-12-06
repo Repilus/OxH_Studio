@@ -431,3 +431,226 @@ def find_unregistered_storyboard_ids(conn: sqlite3.Connection, project_code: Opt
             elif s["slide_no"] not in missing_map[code]["slides"]:
                 missing_map[code]["slides"].append(s["slide_no"])
     return list(missing_map.values())
+
+
+# =====================================================================
+# Phase 1c: 다중 프로젝트 관리 · Override · project_only 승격
+# =====================================================================
+def _safe_folder_slug(name: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|]+', "_", (name or "").strip())
+    return cleaned[:40] or "project"
+
+
+def list_projects(conn: sqlite3.Connection, include_archived: bool = False) -> Dict:
+    active = project_repo.get_project(conn)
+    active_code = active["code"] if active else None
+    rows = [dict(r) for r in project_repo.list_projects(conn, include_archived=include_archived)]
+    for r in rows:
+        r["is_active"] = (r["code"] == active_code)
+    return {"active_project_code": active_code, "count": len(rows), "projects": rows}
+
+
+def switch_active_project(conn: sqlite3.Connection, project_code: str, actor: str = "web") -> Dict:
+    code = (project_code or "").strip()
+    proj = project_repo.get_project(conn, code)
+    if proj is None:
+        raise KeyError(f"프로젝트를 찾을 수 없습니다: {code}")
+    now = coredb.now_iso()
+    with coredb.transaction(conn):
+        coredb.set_meta(conn, "active_project_code", proj["code"])
+        repo.write_audit(conn, now, "web", "project", "switch_active", entity_code=proj["code"], actor=actor)
+    return {"status": "switched", "active_project_code": proj["code"], "project": dict(proj)}
+
+
+def create_project(
+    conn: sqlite3.Connection,
+    name: str,
+    client_name: str = "",
+    target_product: str = "SecureGate V4.0",
+    page_format: str = "세로 A4",
+    workspace_root: Optional[Path] = None,
+    actor: str = "web",
+) -> Dict:
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("사업명(name)은 필수입니다.")
+
+    from datetime import datetime
+    year = datetime.now().year
+    prefix = f"PRJ-{year}-"
+    existing_codes = [r[0] for r in conn.execute("SELECT code FROM project WHERE code LIKE ?", (f"{prefix}%",)).fetchall()]
+    nums = [int(c[len(prefix):]) for c in existing_codes if c[len(prefix):].isdigit()]
+    new_code = f"{prefix}{(max(nums) + 1) if nums else 1:03d}"
+
+    now = coredb.now_iso()
+    clean_client = _clean_val(client_name)
+    defaults = {
+        "Project_Name": clean_name,
+        "Client_Name": clean_client,
+        "Page_Format": (page_format or "세로 A4").strip(),
+        "Target_Product": (target_product or "SecureGate V4.0").strip(),
+        "Strict_Precheck": "ON",
+        "Submission_Date": None,
+        "Total_Pages": None,
+        "Binding_Guide": "OFF",
+        "Build_Only": None,
+        "Font_Check": "ON",
+    }
+
+    with coredb.transaction(conn):
+        pid = repo.insert_row(conn, "project", {
+            "code": new_code,
+            "name": clean_name,
+            "client_name": clean_client,
+            "status": "active",
+            "created_at": now,
+            "updated_at": now,
+        })
+        repo.insert_rows(conn, "project_config", [{"project_id": pid, "key": k, "value": v} for k, v in defaults.items()])
+        coredb.set_meta(conn, "active_project_code", new_code)
+        repo.write_audit(conn, now, "web", "project", "create", entity_code=new_code, new_value=clean_name, actor=actor)
+
+    project_dir = None
+    if workspace_root:
+        project_dir = Path(workspace_root) / "projects" / f"{new_code}_{_safe_folder_slug(clean_name)}"
+        for sub in ("00_원본", "10_편집용엑셀", "90_결과물"):
+            (project_dir / sub).mkdir(parents=True, exist_ok=True)
+
+    return {
+        "status": "created",
+        "project_code": new_code,
+        "project_dir": str(project_dir) if project_dir else None,
+    }
+
+
+def set_project_status(conn: sqlite3.Connection, project_code: str, status: str, actor: str = "web") -> Dict:
+    if status not in ("active", "submitted", "archived"):
+        raise ValueError(f"허용되지 않는 프로젝트 상태입니다: {status}")
+    proj = project_repo.get_project(conn, project_code)
+    if proj is None:
+        raise KeyError(f"프로젝트를 찾을 수 없습니다: {project_code}")
+    now = coredb.now_iso()
+    with coredb.transaction(conn):
+        conn.execute("UPDATE project SET status = ?, updated_at = ? WHERE id = ?", (status, now, proj["id"]))
+        repo.write_audit(
+            conn, now, "web", "project", "status_change",
+            entity_code=proj["code"], old_value=proj["status"], new_value=status, actor=actor,
+        )
+        # 활성 프로젝트를 보관 처리하면 다른 active 프로젝트로 전환
+        if status == "archived" and coredb.get_meta(conn, "active_project_code") == proj["code"]:
+            fallback = conn.execute("SELECT code FROM project WHERE status = 'active' ORDER BY id LIMIT 1").fetchone()
+            coredb.set_meta(conn, "active_project_code", fallback[0] if fallback else None)
+    return {"status": "updated", "project_code": proj["code"], "project_status": status}
+
+
+def list_feature_overrides(conn: sqlite3.Connection, project_code: Optional[str] = None) -> Dict:
+    proj = _require_project(conn, project_code)
+    items = [dict(r) for r in project_repo.list_overrides(conn, proj["id"])]
+    return {"project_code": proj["code"], "count": len(items), "overrides": items}
+
+
+def upsert_feature_override(
+    conn: sqlite3.Connection,
+    feature_code: str,
+    fields: Dict,
+    project_code: Optional[str] = None,
+    actor: str = "web",
+) -> Dict:
+    proj = _require_project(conn, project_code)
+    fcode = (feature_code or "").strip()
+    if not conn.execute("SELECT 1 FROM feature WHERE code = ?", (fcode,)).fetchone():
+        raise KeyError(f"마스터 기능을 찾을 수 없습니다: {fcode}")
+    now = coredb.now_iso()
+    vals = (
+        proj["id"],
+        fcode,
+        _clean_val(fields.get("Category_M") if "Category_M" in fields else fields.get("category_m")),
+        _clean_val(fields.get("Key_Message") if "Key_Message" in fields else fields.get("key_message")),
+        _clean_val(fields.get("Detail_Body") if "Detail_Body" in fields else fields.get("detail_body")),
+        _clean_val(fields.get("Title_Short") if "Title_Short" in fields else fields.get("title_short")),
+        _clean_val(fields.get("Body_Short") if "Body_Short" in fields else fields.get("body_short")),
+        _clean_val(fields.get("Diagram_Guide") if "Diagram_Guide" in fields else fields.get("diagram_guide")),
+        now,
+        actor,
+    )
+    with coredb.transaction(conn):
+        conn.execute(
+            "INSERT INTO feature_override (project_id, feature_code, category_m, key_message, detail_body, "
+            "title_short, body_short, diagram_guide, updated_at, updated_by) VALUES (?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(project_id, feature_code) DO UPDATE SET category_m=excluded.category_m, "
+            "key_message=excluded.key_message, detail_body=excluded.detail_body, title_short=excluded.title_short, "
+            "body_short=excluded.body_short, diagram_guide=excluded.diagram_guide, "
+            "updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+            vals,
+        )
+        repo.write_audit(
+            conn, now, "web", "feature_override", "upsert",
+            entity_code=f"{proj['code']}:{fcode}", actor=actor,
+        )
+    return {"status": "saved", "project_code": proj["code"], "feature_code": fcode}
+
+
+def delete_feature_override(conn: sqlite3.Connection, feature_code: str,
+                            project_code: Optional[str] = None, actor: str = "web") -> Dict:
+    proj = _require_project(conn, project_code)
+    fcode = (feature_code or "").strip()
+    now = coredb.now_iso()
+    with coredb.transaction(conn):
+        cur = conn.execute(
+            "DELETE FROM feature_override WHERE project_id = ? AND feature_code = ?",
+            (proj["id"], fcode),
+        )
+        if cur.rowcount == 0:
+            raise KeyError(f"해당 사업에 덮어쓰기 설정이 없습니다: {fcode}")
+        repo.write_audit(conn, now, "web", "feature_override", "delete", entity_code=f"{proj['code']}:{fcode}", actor=actor)
+    return {"status": "deleted", "project_code": proj["code"], "feature_code": fcode}
+
+
+def promote_feature(conn: sqlite3.Connection, src_code: str, new_code: Optional[str] = None, actor: str = "web") -> Dict:
+    """project_only(또는 draft) 기능을 공용 마스터(verified)로 승격합니다."""
+    from core.services import taxonomy_service
+
+    src = (src_code or "").strip()
+    orig_row = conn.execute("SELECT * FROM feature WHERE code = ?", (src,)).fetchone()
+    if orig_row is None:
+        raise KeyError(f"기능 코드를 찾을 수 없습니다: {src}")
+    orig = dict(orig_row)
+    if orig["status"] == "deprecated":
+        raise ValueError(f"이미 폐기된 기능입니다: {src}")
+
+    now = coredb.now_iso()
+    target_code = (new_code or "").strip()
+    if not target_code:
+        if src.upper().startswith(sm.SG_NEW_PREFIX):
+            prefix = taxonomy_service.resolve_category_prefix(conn, orig.get("category_l") or "")
+            all_codes = [r[0] for r in conn.execute("SELECT code FROM feature").fetchall()]
+            target_code = taxonomy_service.next_seq_for_prefix(all_codes, prefix)
+        else:
+            target_code = src
+
+    with coredb.transaction(conn):
+        if target_code == src:
+            conn.execute(
+                "UPDATE feature SET status='verified', origin_project_id=NULL, verified_at=?, "
+                "revision=revision+1, updated_at=?, updated_by=? WHERE code=?",
+                (now[:10], now, actor, src),
+            )
+            repo.write_audit(conn, now, "promote", "feature", "promote", entity_code=src, new_value="verified", actor=actor)
+        else:
+            if conn.execute("SELECT 1 FROM feature WHERE code = ?", (target_code,)).fetchone():
+                raise ValueError(f"대상 코드가 이미 존재합니다: {target_code}")
+            new_row = dict(orig)
+            new_row.update(
+                code=target_code, status="verified", origin_project_id=None, replaced_by=None,
+                source_ref=f"promote:{src}", verified_at=now[:10], revision=1,
+                created_at=now, updated_at=now, updated_by=actor,
+            )
+            repo.insert_row(conn, "feature", new_row)
+            conn.execute(
+                "UPDATE feature SET status='deprecated', replaced_by=?, revision=revision+1, updated_at=?, updated_by=? WHERE code=?",
+                (target_code, now, actor, src),
+            )
+            conn.execute("UPDATE storyboard_item SET feature_code=? WHERE feature_code=?", (target_code, src))
+            repo.write_audit(conn, now, "promote", "feature", "promote", entity_code=src, new_value=target_code, actor=actor)
+
+    return {"status": "promoted", "src_code": src, "new_code": target_code}

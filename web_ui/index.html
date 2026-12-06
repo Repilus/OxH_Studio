@@ -82,7 +82,21 @@
   <main class="main-container">
     <header class="topbar">
       <div class="topbar-title" id="currentTabTitle">0. 제안 스튜디오 홈</div>
-      <div style="display:flex; align-items:center; gap:8px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:5px; background:#F2F4F6; padding:3px 8px; border-radius:8px; border:1px solid #D1D6DB;"
+             title="현재 작업 중인 입찰 사업입니다. 사업별로 RFP·스토리보드가 분리 보관되고, 회사 공용 기능·인력·실적 DB는 공유됩니다.">
+          <span style="font-size:11.5px; font-weight:700; color:#4E5968;">작업 사업</span>
+          <select id="activeProjectSelect" onchange="handleProjectSwitch(this.value)"
+                  style="font-size:12px; font-weight:600; border:none; background:transparent; color:#191F28; outline:none; max-width:210px; cursor:pointer;"></select>
+          <button type="button" class="btn-outline" style="padding:2px 7px; font-size:11px;"
+                  title="새 입찰·제안 건이 들어왔을 때 누르세요. 기존 사업은 그대로 보관됩니다."
+                  onclick="openNewProjectModal()">+ 새 사업</button>
+        </div>
+        <button type="button" class="lh-top-toggle" id="excelSyncBtn"
+                title="수십~수백 건을 엑셀에서 한 번에 고치거나, 현재 DB를 엑셀 파일로 공유·백업할 때 사용합니다."
+                onclick="openSyncModal()">
+          <span>📊 엑셀 일괄편집</span>
+        </button>
         <div class="status-pill" id="serverStatus">ALL 11 MODULES READY</div>
         <button type="button" class="lh-top-toggle" id="outDockToggleBtn" onclick="toggleOutputDock()">
           <span>📦 결과물 보관함</span>
@@ -1402,7 +1416,74 @@
     </div>
   </aside>
 
+  <!-- [Phase 1c] 새 프로젝트 생성 모달 -->
+  <div id="newProjectModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.52); z-index:9000; align-items:center; justify-content:center;">
+    <div style="background:#fff; border-radius:12px; width:460px; max-width:92vw; padding:20px 22px; box-shadow:0 20px 50px rgba(0,0,0,0.22);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:15px;">새 입찰 사업 만들기</strong>
+        <button type="button" class="btn-outline" style="padding:2px 8px;" onclick="closeNewProjectModal()">✕</button>
+      </div>
+      <div style="background:#F8FAFC; border-left:3px solid #191C22; border-radius:6px; padding:9px 12px; font-size:12px; color:#334155; line-height:1.5; margin-bottom:14px;">
+        <b>언제 쓰나요?</b> 새로운 입찰·제안 건이 들어왔을 때 누르세요.<br>
+        기존 사업의 RFP·스토리보드는 <b>그대로 보관</b>되고, 회사 공용 자산(기능·인력·실적·인증)은 자동으로 이어집니다.
+      </div>
+      <div class="form-grid" style="grid-template-columns:1fr;">
+        <div class="form-group"><label>사업명 *</label><input type="text" id="np_name" class="input-text" placeholder="예: 2026 망연계 고도화 사업" /></div>
+        <div class="form-group"><label>발주처명</label><input type="text" id="np_client" class="input-text" placeholder="예: OO기관" /></div>
+        <div class="form-group"><label>주력 제품</label><input type="text" id="np_product" class="input-text" value="SecureGate V4.0" /></div>
+        <div class="form-group"><label>출력 판형</label>
+          <select id="np_format" class="input-select"><option value="세로 A4">세로 A4</option><option value="가로 A4">가로 A4</option></select>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+        <button type="button" class="btn-outline" onclick="closeNewProjectModal()">취소</button>
+        <button type="button" class="btn-run" onclick="submitNewProject()">생성 후 전환</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- [Phase 1c] 엑셀 양방향 동기화 모달 -->
+  <div id="excelSyncModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.52); z-index:9000; align-items:center; justify-content:center;">
+    <div style="background:#fff; border-radius:12px; width:780px; max-width:94vw; max-height:88vh; overflow:auto; padding:20px 24px; box-shadow:0 20px 50px rgba(0,0,0,0.25);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:15px;">📊 엑셀 일괄편집 (내려받기 → 엑셀 수정 → 다시 올리기)</strong>
+        <button type="button" class="btn-outline" style="padding:2px 8px;" onclick="closeSyncModal()">✕</button>
+      </div>
+      <div style="background:#F8FAFC; border-left:3px solid #191C22; border-radius:6px; padding:10px 12px; font-size:12px; color:#334155; line-height:1.55; margin-bottom:14px;">
+        <b>언제 쓰나요?</b> 평소 단건 수정은 웹 화면에서 바로 저장하면 됩니다. 이 기능은 아래 두 경우에만 쓰는 선택 도구입니다.<br>
+        • <b>대량 수정:</b> 축약 제목·본문, 실적 등 수십~수백 건을 엑셀에서 한 번에 고친 뒤 DB에 반영할 때<br>
+        • <b>공유·백업:</b> 현재 DB 내용을 엑셀 파일로 꺼내 다른 담당자에게 전달할 때<br>
+        <span style="color:#64748B;">※ 다시 올리면 안전한 변경은 자동 백업 후 즉시 반영되며, 위험한 변경(행 삭제·필수값 비움·20행+ 일괄 변경·충돌)만 아래에서 따로 확인합니다.</span>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+        <button type="button" class="btn-outline" onclick="runSyncExport('master')">① 공용 자산 내려받기</button>
+        <button type="button" class="btn-outline" onclick="runSyncExport('project')">① 현재 사업 내려받기</button>
+        <button type="button" class="btn-outline" onclick="runSyncExport('all')">① 전체 내려받기</button>
+        <button type="button" class="btn-run" onclick="document.getElementById('syncImportFileInput').click()">② 수정한 엑셀 다시 올리기</button>
+        <button type="button" class="btn-danger" id="syncRollbackBtn" style="display:none;" onclick="rollbackLastSync()">↩ 방금 반영 되돌리기</button>
+        <input type="file" id="syncImportFileInput" accept=".xlsx" style="display:none;" onchange="handleSyncImportFile(this.files)" />
+      </div>
+      <div id="syncStatusBox" style="background:#F8F9FA; border:1px solid #E5E8EB; border-radius:8px; padding:10px 12px; font-size:12.5px; color:#191F28;">
+        ① 원하는 범위를 내려받아 엑셀에서 수정한 뒤, ② [수정한 엑셀 다시 올리기]를 눌러 주세요.
+      </div>
+      <div id="syncRiskWrap" style="display:none; margin-top:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="font-size:13px; color:#D9480F;">⚠️ 확인이 필요한 위험 변경 항목</strong>
+          <button type="button" class="btn-run" style="padding:5px 12px; font-size:12px;" onclick="applyCheckedSyncRisks()">선택 항목만 반영</button>
+        </div>
+        <div class="table-wrap" style="max-height:280px;">
+          <table class="db-table">
+            <thead><tr><th style="width:36px;">선택</th><th>시트</th><th>코드</th><th>유형</th><th>위험 사유</th><th>변경 내용</th></tr></thead>
+            <tbody id="syncRiskTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/app.js?v=0.4"></script>
+
+  <script src="/static/sync_project_ui.js?v=0.1"></script>
 
   <script src="/static/inline_ui_1.js?v=0.2"></script>
 

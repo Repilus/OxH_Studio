@@ -49,13 +49,14 @@ class SchemaTests(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_migration_version_and_tables(self):
-        self.assertEqual(coredb.schema_version(self.conn), 1)
+        self.assertGreaterEqual(coredb.schema_version(self.conn), 1)
         names = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for t in CONTENT_TABLES + ("meta", "project", "audit_log"):
             self.assertIn(t, names)
 
     def test_migrate_is_idempotent(self):
-        self.assertEqual(coredb.migrate(self.conn), 1)
+        cur = coredb.schema_version(self.conn)
+        self.assertEqual(coredb.migrate(self.conn), cur)
 
     def _slide(self):
         now = coredb.now_iso()

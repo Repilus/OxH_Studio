@@ -164,6 +164,11 @@ def get_target_dirs(
         "output": w_dir / "Output_생성결과물",
     }
 
+    # 결과물 폴더 일시 지정 (스냅샷 빌드 검증·프로젝트별 결과물 폴더용). 미지정 시 기존과 동일.
+    env_out = os.environ.get("OXH_OUTPUT_DIR", "").strip()
+    if env_out:
+        targets["output"] = Path(env_out).expanduser().resolve()
+
     if ensure_exists:
         for key, path_obj in targets.items():
             if key not in {"code_root", "scripts"}:
@@ -210,7 +215,13 @@ def find_master_db_file(
     기존 스크립트 호환용 헬퍼:
     00_마스터DB_및_템플릿 폴더에서 지정된 마스터 DB 엑셀을 찾고,
     파일명이 버전업되었을 경우 '*마스터_DB*.xlsx' 중 최신 수정본을 자동 반환합니다.
+    ※ 환경변수 OXH_MASTER_DB_FILE이 실제 파일을 가리키면 그 파일을 최우선 반환합니다
+      (DB에서 생성한 빌드용 스냅샷 엑셀을 build_proposal.py 무수정으로 읽히기 위한 장치).
     """
+    env_file = os.environ.get("OXH_MASTER_DB_FILE", "").strip()
+    if env_file and Path(env_file).expanduser().is_file():
+        return Path(env_file).expanduser().resolve()
+
     m_dir = Path(master_dir) if master_dir else get_target_dirs()["master_db"]
     exact = m_dir / preferred_name
     if exact.is_file():

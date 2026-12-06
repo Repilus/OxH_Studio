@@ -10,6 +10,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -22,8 +24,20 @@ from pydantic import BaseModel, Field
 
 import compliance_manager as _cm_static
 import db_manager
+from core import db as coredb
+from core import sheet_map as sm
+from core.services import (
+    catalog_service,
+    export_service,
+    project_service,
+    reference_service,
+    snapshot_service,
+    taxonomy_service,
+)
+from core.validators.save_validator import ValidationError
 from workspace_resolver import (
     ensure_workspace_subdirs,
+    find_master_db_file,
     get_code_dir,
     get_target_dirs,
     get_workspace_dir,
@@ -61,6 +75,16 @@ WEB_UI_DIR.mkdir(exist_ok=True)
 
 app.mount("/static", StaticFiles(directory=str(WEB_UI_DIR)), name="static")
 app.mount("/assets-preview", StaticFiles(directory=str(TARGET_DIRS["auto_images"])), name="assets_preview")
+
+
+@contextmanager
+def _db_conn():
+    """SQLite SSoT 연결 컨텍스트 (OXH_DB_FILE 환경변수 지원)."""
+    conn = coredb.connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 # =====================================================================
@@ -448,20 +472,22 @@ async def upload_asset_file(
 
     if asset_code and asset_code.strip():
         try:
-            db_manager.upsert_record(
-                TARGET_DIRS["master_db"],
-                "asset",
-                {
-                    "Asset_Code": code_clean,
-                    "Asset_Type": clean_type,
-                    "Valid_Until": (valid_until or "").strip(),
-                    "Used_By": func_id_clean,
-                    "Source_Location": "웹 대시보드 직접 등록",
-                    "Selected_File": inbox_copy_path.name,
-                    "Review": "승인",
-                    "Note": "[웹 등록] 즉시 사용 가능",
-                },
-            )
+            with _db_conn() as conn:
+                catalog_service.upsert_catalog_record(
+                    conn,
+                    "asset",
+                    {
+                        "Asset_Code": code_clean,
+                        "Asset_Type": clean_type,
+                        "Valid_Until": (valid_until or "").strip(),
+                        "Used_By": func_id_clean,
+                        "Source_Location": "웹 대시보드 직접 등록",
+                        "Selected_File": inbox_copy_path.name,
+                        "Review": "승인",
+                        "Note": "[웹 등록] 즉시 사용 가능",
+                    },
+                    auto_images_dir=TARGET_DIRS["auto_images"],
+                )
             logs.append(f"자산_대장 [{code_clean}] '승인' 등록")
         except Exception as e:
             logs.append(f"자산_대장 오류: {e}")
@@ -476,9 +502,8 @@ async def upload_asset_file(
 @app.post("/api/ai-extract-excel")
 async def api_create_ai_extract_excel():
     try:
-        out_path, stats = db_manager.generate_ai_request_excel(
-            TARGET_DIRS["master_db"], TARGET_DIRS["output"], with_stats=True
-        )
+        with _db_conn() as conn:
+            out_path, stats = export_service.generate_ai_request_excel(conn, TARGET_DIRS["output"])
         return {
             "status": "created",
             "filename": out_path.name,
@@ -492,7 +517,8 @@ async def api_create_ai_extract_excel():
 @app.post("/api/hr/export-pptx")
 async def api_export_hr_profile_pptx(req: ExportHrPptxRequest):
     try:
-        out_path = db_manager.generate_hr_profile_pptx(TARGET_DIRS["master_db"], TARGET_DIRS["output"], req.hr_ids)
+        with _db_conn() as conn:
+            out_path = export_service.generate_hr_profile_pptx(conn, TARGET_DIRS["output"], req.hr_ids)
         return {
             "status": "created",
             "filename": out_path.name,
@@ -506,9 +532,8 @@ async def api_export_hr_profile_pptx(req: ExportHrPptxRequest):
 async def api_import_erp_excel(file: UploadFile = File(...)):
     try:
         content = await file.read()
-        return db_manager.import_erp_contracts_excel(TARGET_DIRS["master_db"], content)
-    except PermissionError as e:
-        raise HTTPException(status_code=423, detail=str(e))
+        with _db_conn() as conn:
+            return reference_service.import_erp_contracts_excel(conn, content)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -516,8 +541,29 @@ async def api_import_erp_excel(file: UploadFile = File(...)):
 @app.get("/api/db-next-id/{table_key}")
 async def api_suggest_next_id(table_key: str, sub_type: str = ""):
     try:
-        next_id = db_manager.suggest_next_id(TARGET_DIRS["master_db"], table_key, sub_type)
+        with _db_conn() as conn:
+            next_id = taxonomy_service.suggest_next_id(conn, table_key, sub_type)
         return {"next_id": next_id}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/taxonomy")
+async def api_get_taxonomy(kind: Optional[str] = Query(default=None)):
+    try:
+        with _db_conn() as conn:
+            items = taxonomy_service.list_taxonomy(conn, kind)
+        return {"count": len(items), "items": items}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/audit-log")
+async def api_get_audit_log(entity: Optional[str] = Query(default=None), limit: int = Query(default=50, ge=1, le=500)):
+    try:
+        with _db_conn() as conn:
+            items = catalog_service.list_audit_log(conn, entity=entity, limit=limit)
+        return {"count": len(items), "items": items}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -525,7 +571,8 @@ async def api_suggest_next_id(table_key: str, sub_type: str = ""):
 @app.get("/api/storyboard/missing-ids")
 async def api_get_missing_storyboard_ids():
     try:
-        missing = db_manager.find_unregistered_storyboard_ids(TARGET_DIRS["master_db"])
+        with _db_conn() as conn:
+            missing = project_service.find_unregistered_storyboard_ids(conn)
         return {"count": len(missing), "missing": missing}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -535,44 +582,44 @@ async def api_get_missing_storyboard_ids():
 async def api_register_missing_funcs(req: RegisterMissingFuncsRequest):
     registered = []
     try:
-        cfg = db_manager.read_project_config(TARGET_DIRS["master_db"]).get("config", {})
-        default_prod = cfg.get("Target_Product") or "SecureGate V4.0"
+        with _db_conn() as conn:
+            cfg = project_service.read_project_config(conn).get("config", {})
+            default_prod = cfg.get("Target_Product") or "SecureGate V4.0"
 
-        for item in req.items:
-            fid = str(item.get("Func_ID", "")).strip()
-            if not fid:
-                continue
-            title = str(item.get("suggested_title") or fid).strip()
-            summary = str(item.get("suggested_summary") or f"{title} 요구사항 충족 기능 제공").strip()
-            body_draft = (
-                f"[핵심정의] {summary}\n"
-                f"• 발주처 규격서({item.get('rfp_req_id', '신규')}) 대응 신규 편입 기능 모듈\n"
-                f"  - 세부 스펙은 [1. 기능 ID DB 관리] 탭에서 검수·보완해 주십시오."
-            )
-            asset_code = f"UI_{fid.replace('-', '_')}"
-            db_manager.upsert_record(
-                TARGET_DIRS["master_db"],
-                "func",
-                {
-                    "Func_ID": fid,
-                    "Product": default_prod,
-                    "Category_L": "99.규격서_신규편입",
-                    "Category_M": title,
-                    "RFP_Keywords": item.get("rfp_req_id", ""),
-                    "Key_Message": summary,
-                    "Detail_Body": body_draft,
-                    "Asset_Type": "UI",
-                    "Asset_Code": asset_code,
-                    "Body_Short": body_draft,
-                    "Short_Status": "자동초안(검수 필요)",
-                    "Reco_Layouts": "BENTO-3-SPLIT, BENTO-6-GRID",
-                },
-                sync_asset=True,
-            )
-            registered.append(fid)
+            for item in req.items:
+                fid = str(item.get("Func_ID", "")).strip()
+                if not fid:
+                    continue
+                title = str(item.get("suggested_title") or fid).strip()
+                summary = str(item.get("suggested_summary") or f"{title} 요구사항 충족 기능 제공").strip()
+                body_draft = (
+                    f"[핵심정의] {summary}\n"
+                    f"• 발주처 규격서({item.get('rfp_req_id', '신규')}) 대응 신규 편입 기능 모듈\n"
+                    f"  - 세부 스펙은 [1. 기능 ID DB 관리] 탭에서 검수·보완해 주십시오."
+                )
+                asset_code = f"UI_{fid.replace('-', '_')}"
+                catalog_service.upsert_catalog_record(
+                    conn,
+                    "func",
+                    {
+                        "Func_ID": fid,
+                        "Product": default_prod,
+                        "Category_L": "99.규격서_신규편입",
+                        "Category_M": title,
+                        "RFP_Keywords": item.get("rfp_req_id", ""),
+                        "Key_Message": summary,
+                        "Detail_Body": body_draft,
+                        "Asset_Type": "UI",
+                        "Asset_Code": asset_code,
+                        "Body_Short": body_draft,
+                        "Short_Status": "자동초안(검수 필요)",
+                        "Reco_Layouts": "BENTO-3-SPLIT, BENTO-6-GRID",
+                    },
+                    sync_asset=True,
+                    auto_images_dir=TARGET_DIRS["auto_images"],
+                )
+                registered.append(fid)
         return {"status": "registered", "count": len(registered), "ids": registered}
-    except PermissionError as e:
-        raise HTTPException(status_code=423, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -580,7 +627,8 @@ async def api_register_missing_funcs(req: RegisterMissingFuncsRequest):
 @app.get("/api/config")
 async def api_get_project_config():
     try:
-        return db_manager.read_project_config(TARGET_DIRS["master_db"])
+        with _db_conn() as conn:
+            return project_service.read_project_config(conn)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -588,17 +636,21 @@ async def api_get_project_config():
 @app.post("/api/config")
 async def api_save_project_config(req: ProjectConfigRequest):
     try:
-        return db_manager.save_project_config(TARGET_DIRS["master_db"], req.config)
-    except PermissionError as e:
-        raise HTTPException(status_code=423, detail=str(e))
+        with _db_conn() as conn:
+            return project_service.save_project_config(conn, req.config)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.get("/api/db/{table_key}")
-async def api_read_db(table_key: str):
+async def api_read_db(table_key: str, include_deprecated: bool = Query(default=False)):
     try:
-        return db_manager.read_table(TARGET_DIRS["master_db"], table_key)
+        with _db_conn() as conn:
+            if table_key in catalog_service.TABLE_META:
+                return catalog_service.read_catalog_table(conn, table_key, include_deprecated=include_deprecated)
+            if table_key in project_service.PROJECT_TABLE_META:
+                return project_service.read_project_table(conn, table_key)
+        raise ValueError(f"지원하지 않는 테이블 키입니다: {table_key}")
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -606,9 +658,17 @@ async def api_read_db(table_key: str):
 @app.post("/api/db/{table_key}")
 async def api_upsert_db(table_key: str, req: DbUpsertRequest):
     try:
-        return db_manager.upsert_record(TARGET_DIRS["master_db"], table_key, req.record, req.sync_asset)
-    except PermissionError as e:
-        raise HTTPException(status_code=423, detail=str(e))
+        with _db_conn() as conn:
+            if table_key in catalog_service.TABLE_META:
+                return catalog_service.upsert_catalog_record(
+                    conn, table_key, req.record, sync_asset=req.sync_asset,
+                    auto_images_dir=TARGET_DIRS["auto_images"],
+                )
+            if table_key in project_service.PROJECT_TABLE_META:
+                return project_service.upsert_project_record(conn, table_key, req.record)
+        raise ValueError(f"지원하지 않는 테이블 키입니다: {table_key}")
+    except ValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -616,9 +676,11 @@ async def api_upsert_db(table_key: str, req: DbUpsertRequest):
 @app.post("/api/db/{table_key}/bulk-tsv")
 async def api_bulk_tsv_db(table_key: str, req: BulkTsvRequest):
     try:
-        return db_manager.bulk_upsert_tsv(TARGET_DIRS["master_db"], table_key, req.tsv_text, req.replace_all)
-    except PermissionError as e:
-        raise HTTPException(status_code=423, detail=str(e))
+        with _db_conn() as conn:
+            return project_service.bulk_upsert_tsv(
+                conn, table_key, req.tsv_text, replace_all=req.replace_all,
+                auto_images_dir=TARGET_DIRS["auto_images"],
+            )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -626,9 +688,14 @@ async def api_bulk_tsv_db(table_key: str, req: BulkTsvRequest):
 @app.delete("/api/db/{table_key}/{pk_val}")
 async def api_delete_db(table_key: str, pk_val: str):
     try:
-        return db_manager.delete_record(TARGET_DIRS["master_db"], table_key, pk_val)
-    except PermissionError as e:
-        raise HTTPException(status_code=423, detail=str(e))
+        with _db_conn() as conn:
+            if table_key in catalog_service.TABLE_META:
+                return catalog_service.delete_catalog_record(conn, table_key, pk_val)
+            if table_key in project_service.PROJECT_TABLE_META:
+                return project_service.delete_project_record(conn, table_key, pk_val)
+        raise ValueError(f"지원하지 않는 테이블 키입니다: {table_key}")
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -666,6 +733,19 @@ async def run_python_script(req: RunScriptRequest):
         env["OXH_WORKSPACE_DIR"] = str(WORKSPACE_DIR)
         env["OXH_DATA_DIR"] = str(WORKSPACE_DIR)
 
+        snap_tmp_dir: Optional[Path] = None
+        if req.script_name in {"build_proposal.py", "import_assets.py"} and coredb.default_db_path().is_file():
+            try:
+                snap_tmp_dir = Path(tempfile.mkdtemp(prefix="oxh_snap_"))
+                snap_path = snap_tmp_dir / "build_snapshot.xlsx"
+                tpl_path = find_master_db_file(TARGET_DIRS["master_db"], sm.MASTER_EXCEL_NAME)
+                with _db_conn() as conn:
+                    snapshot_service.build_snapshot(conn, tpl_path, snap_path)
+                env["OXH_MASTER_DB_FILE"] = str(snap_path)
+                yield f"[DB SYNC] oxh.db 최신 데이터로 빌드 스냅샷을 자동 생성했습니다.\n"
+            except Exception as e:
+                yield f"[WARN] 스냅샷 자동 생성 실패(기존 엑셀로 폴백): {e}\n"
+
         arg_str = " ".join(req.extra_args) if req.extra_args else ""
         yield f"[SYSTEM] 스크립트 실행 시작: scripts/{req.script_name} {arg_str}\n"
         yield f"[WORKSPACE] {WORKSPACE_DIR}\n"
@@ -684,18 +764,22 @@ async def run_python_script(req: RunScriptRequest):
         if os.name == "nt":
             popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
-        process = subprocess.Popen(cmd, **popen_kwargs)
+        try:
+            process = subprocess.Popen(cmd, **popen_kwargs)
 
-        for line in iter(process.stdout.readline, ""):
-            yield line
+            for line in iter(process.stdout.readline, ""):
+                yield line
 
-        process.stdout.close()
-        return_code = process.wait()
-        yield "-" * 58 + "\n"
-        if return_code == 0:
-            yield f"[SUCCESS] scripts/{req.script_name} 실행이 완료되었습니다.\n"
-        else:
-            yield f"[ERROR] 스크립트 실행 중 오류가 발생했습니다. (종료 코드: {return_code})\n"
+            process.stdout.close()
+            return_code = process.wait()
+            yield "-" * 58 + "\n"
+            if return_code == 0:
+                yield f"[SUCCESS] scripts/{req.script_name} 실행이 완료되었습니다.\n"
+            else:
+                yield f"[ERROR] 스크립트 실행 중 오류가 발생했습니다. (종료 코드: {return_code})\n"
+        finally:
+            if snap_tmp_dir is not None:
+                shutil.rmtree(snap_tmp_dir, ignore_errors=True)
 
     return StreamingResponse(stream_logs(), media_type="text/plain; charset=utf-8")
 

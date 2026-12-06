@@ -126,25 +126,50 @@ function computeNextCode(existingIds, prefix) {
   return `${prefix.toUpperCase()}-${String(maxNum + 1).padStart(3, '0')}`;
 }
 
-function localAutoId(tableKey, onlyIfEmpty = false) {
+async function localAutoId(tableKey, onlyIfEmpty = false) {
+  let targetId = '';
+  let subType = '';
   if (tableKey === 'func') {
-    const ids = dbCache.func.map(r => r.Func_ID);
-    document.getElementById('f_Func_ID').value = computeNextCode(ids, 'SG-NEW');
+    targetId = 'f_Func_ID';
+    subType = document.getElementById('f_Category_L')?.value || 'NEW';
   } else if (tableKey === 'hr') {
-    const role = document.getElementById('hrRolePrefix')?.value || 'PE';
-    const ids = dbCache.hr.map(r => r.HR_ID);
-    document.getElementById('h_HR_ID').value = computeNextCode(ids, `HR-${role}`);
+    targetId = 'h_HR_ID';
+    subType = document.getElementById('hrRolePrefix')?.value || 'PE';
   } else if (tableKey === 'ref') {
-    const el = document.getElementById('r_Ref_ID');
-    if (onlyIfEmpty && el.value.trim()) return;
-    const sec = document.getElementById('r_Sector')?.value || '';
+    targetId = 'r_Ref_ID';
+    subType = document.getElementById('r_Sector')?.value || '';
+  } else {
+    return;
+  }
+
+  const el = document.getElementById(targetId);
+  if (!el || (onlyIfEmpty && el.value.trim())) return;
+
+  try {
+    const res = await fetch(`/api/db-next-id/${tableKey}?sub_type=${encodeURIComponent(subType)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.next_id) {
+        el.value = data.next_id;
+        return;
+      }
+    }
+  } catch (e) {
+    console.warn('[AutoId] 서버 채번 폴백:', e);
+  }
+
+  // 서버 미응답 시 로컬 폴백
+  if (tableKey === 'func') {
+    el.value = computeNextCode(dbCache.func.map(r => r.Func_ID), 'SG-NEW');
+  } else if (tableKey === 'hr') {
+    el.value = computeNextCode(dbCache.hr.map(r => r.HR_ID), `HR-${subType}`);
+  } else if (tableKey === 'ref') {
     const map = { '공공': 'PUB', '금융': 'FIN', '방산': 'DEF', '국방': 'DEF', '학교': 'EDU', '의료': 'MED', '기업': 'ENT' };
     let code = 'ENT';
     for (const [k, v] of Object.entries(map)) {
-      if (sec.includes(k)) { code = v; break; }
+      if (subType.includes(k)) { code = v; break; }
     }
-    const ids = dbCache.ref.map(r => r.Ref_ID);
-    el.value = computeNextCode(ids, `REF-${code}`);
+    el.value = computeNextCode(dbCache.ref.map(r => r.Ref_ID), `REF-${code}`);
   }
 }
 
@@ -1310,6 +1335,9 @@ async function submitDbUpsert(tableKey, record, syncAsset) {
     return;
   }
   logMessage(`[DB 저장 완료] [${out.sheet}] ${out.pk} (${out.mode === 'inserted' ? '신규 등록' : '수정'})`);
+  if (Array.isArray(out.warnings) && out.warnings.length) {
+    out.warnings.forEach(w => logMessage(`  [검증 경고] ${w}`));
+  }
   await loadDbTable(tableKey);
 }
 

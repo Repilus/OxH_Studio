@@ -177,6 +177,35 @@ def evaluate_asset_health(conn: sqlite3.Connection, auto_images_dir: Optional[Pa
         ).fetchall()
     ]
 
+    # 8) 경쟁사 비교 포인트 6개월(180일) 경과 재확인 필요 (Phase 2b)
+    stale_competitor_points = []
+    comp_total = 0
+    comp_pt_total = 0
+    has_comp_table = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='competitor_point'"
+    ).fetchone()
+    if has_comp_table:
+        comp_total = conn.execute("SELECT COUNT(*) FROM competitor WHERE status <> 'deprecated'").fetchone()[0]
+        crows = conn.execute(
+            "SELECT p.id, c.code AS comp_code, c.name AS comp_name, p.capability_axis, p.topic, p.verified_at "
+            "FROM competitor_point p JOIN competitor c ON c.id = p.competitor_id "
+            "WHERE p.status <> 'deprecated' AND c.status <> 'deprecated' ORDER BY p.verified_at, p.id"
+        ).fetchall()
+        comp_pt_total = len(crows)
+        for cr in crows:
+            vdt, ok = parse_date_strict(cr["verified_at"] or "")
+            days = (today - vdt).days if (ok and vdt) else None
+            if days is None or days > 180:
+                stale_competitor_points.append({
+                    "id": cr["id"],
+                    "competitor_code": cr["comp_code"],
+                    "competitor_name": cr["comp_name"],
+                    "capability_axis": cr["capability_axis"],
+                    "topic": cr["topic"],
+                    "verified_at": cr["verified_at"] or "(미입력)",
+                    "days_since_verified": days,
+                })
+
     # 전체 요약 카운트
     comp_cnt = conn.execute("SELECT COUNT(*) FROM compliance_clause").fetchone()[0]
     summary = {
@@ -187,11 +216,17 @@ def evaluate_asset_health(conn: sqlite3.Connection, auto_images_dir: Optional[Pa
         "short_text_gaps": len(short_text_gaps),
         "unmapped_ref_products": len(unmapped_ref_products),
         "stale_reviews": len(stale_reviews),
-        "total_attention": len(cert_issues) + len(missing_images) + len(unmapped_ref_products) + len(stale_reviews),
+        "stale_competitor_points": len(stale_competitor_points),
+        "total_attention": (
+            len(cert_issues) + len(missing_images) + len(unmapped_ref_products)
+            + len(stale_reviews) + len(stale_competitor_points)
+        ),
         "totals": {
             "features_active": len(feats),
             "certifications": len(certs),
             "compliance_clauses": comp_cnt,
+            "competitors": comp_total,
+            "competitor_points": comp_pt_total,
         },
     }
 
@@ -205,5 +240,6 @@ def evaluate_asset_health(conn: sqlite3.Connection, auto_images_dir: Optional[Pa
             "short_text_gaps": short_text_gaps[:100],
             "unmapped_ref_products": unmapped_ref_products,
             "stale_reviews": stale_reviews,
+            "stale_competitor_points": stale_competitor_points[:100],
         },
     }

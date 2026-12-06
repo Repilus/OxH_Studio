@@ -262,7 +262,8 @@ async function loadAssetHealth(renderModal = false) {
       ['미검수 자산', s.unreviewed_assets, '#495057'],
       ['미연결(고아) 파일', s.orphan_images, '#495057'],
       ['제품 미연결 실적', s.unmapped_ref_products, '#1971C2'],
-      ['재검증 주기 초과', s.stale_reviews, '#7048E8']
+      ['재검증 주기 초과', s.stale_reviews, '#7048E8'],
+      ['경쟁사 정보 재확인', s.stale_competitor_points, '#C2255C']
     ];
     const grid = document.getElementById('healthSummaryGrid');
     if (grid) {

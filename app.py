@@ -27,6 +27,7 @@ from core import db as coredb
 from core import sheet_map as sm
 from core.services import (
     catalog_service,
+    competitor_service,
     export_service,
     health_service,
     project_service,
@@ -1094,6 +1095,198 @@ async def open_local_folder(folder_key: str):
         raise HTTPException(status_code=404, detail="폴더가 존재하지 않습니다.")
     os.startfile(str(target_path))
     return {"status": "opened", "path": str(target_path)}
+
+
+# ==============================================================================
+# [Phase 2b] 경쟁사 분석 및 차별화 비교 매트릭스 API
+# ==============================================================================
+class CompetitorUpsertRequest(BaseModel):
+    code: Optional[str] = None
+    name: str
+    product_name: str = ""
+    segment: str = ""
+    summary: str = ""
+    status: str = "active"
+
+
+class CompetitorPointUpsertRequest(BaseModel):
+    point_id: Optional[int] = None
+    competitor_code: str
+    capability_axis: str
+    topic: str
+    our_position: str = ""
+    comp_position: str = ""
+    advantage: str = "우위"
+    diff_logic: str = ""
+    counter_script: str = ""
+    linked_feature_codes: str = ""
+    verified_at: str
+    source_type: str
+    source_detail: str = ""
+    confidence: str = "추정"
+
+
+class CompetitorMatrixRequest(BaseModel):
+    competitor_codes: Optional[List[str]] = None
+    capability_axis: Optional[str] = None
+    project_code: Optional[str] = None
+
+
+class CompetitorBulkImportRequest(BaseModel):
+    competitor_code: str
+    raw_text: str
+    dry_run: bool = True
+    verified_at: Optional[str] = None
+    source_type: str = "공개규격서"
+    confidence: str = "추정"
+    source_detail: str = ""
+
+
+@app.get("/api/competitors")
+async def api_list_competitors(include_deprecated: bool = False):
+    with _db_conn() as conn:
+        return {
+            "items": competitor_service.list_competitors(conn, include_deprecated=include_deprecated),
+            "recommended_axes": competitor_service.RECOMMENDED_AXES,
+            "source_types": list(competitor_service.VALID_SOURCE_TYPES),
+            "confidences": list(competitor_service.VALID_CONFIDENCE),
+            "advantages": list(competitor_service.VALID_ADVANTAGE),
+        }
+
+
+@app.post("/api/competitors")
+async def api_upsert_competitor(req: CompetitorUpsertRequest):
+    try:
+        with _db_conn() as conn:
+            return competitor_service.upsert_competitor(
+                conn,
+                name=req.name,
+                code=req.code,
+                product_name=req.product_name,
+                segment=req.segment,
+                summary=req.summary,
+                status=req.status,
+            )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/competitors/{code}")
+async def api_delete_competitor(code: str, hard: bool = False):
+    try:
+        with _db_conn() as conn:
+            return competitor_service.delete_competitor(conn, code, hard=hard)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/competitors/points")
+async def api_list_competitor_points(
+    competitor_code: Optional[str] = None,
+    capability_axis: Optional[str] = None,
+    advantage: Optional[str] = None,
+    stale_only: bool = False,
+):
+    with _db_conn() as conn:
+        return {
+            "items": competitor_service.list_points(
+                conn,
+                competitor_code=competitor_code,
+                capability_axis=capability_axis,
+                advantage=advantage,
+                stale_only=stale_only,
+            )
+        }
+
+
+@app.post("/api/competitors/points")
+async def api_upsert_competitor_point(req: CompetitorPointUpsertRequest):
+    try:
+        with _db_conn() as conn:
+            return competitor_service.upsert_point(
+                conn,
+                competitor_code=req.competitor_code,
+                capability_axis=req.capability_axis,
+                topic=req.topic,
+                our_position=req.our_position,
+                comp_position=req.comp_position,
+                advantage=req.advantage,
+                diff_logic=req.diff_logic,
+                counter_script=req.counter_script,
+                verified_at=req.verified_at,
+                source_type=req.source_type,
+                confidence=req.confidence,
+                source_detail=req.source_detail,
+                linked_feature_codes=req.linked_feature_codes,
+                point_id=req.point_id,
+            )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/competitors/points/{point_id}")
+async def api_delete_competitor_point(point_id: int):
+    try:
+        with _db_conn() as conn:
+            return competitor_service.delete_point(conn, point_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/competitors/matrix")
+async def api_competitor_matrix(req: CompetitorMatrixRequest):
+    with _db_conn() as conn:
+        return competitor_service.build_comparison_matrix(
+            conn,
+            competitor_codes=req.competitor_codes,
+            capability_axis=req.capability_axis,
+            project_code=req.project_code,
+        )
+
+
+@app.get("/api/competitors/recommend")
+async def api_competitor_recommend(
+    project_code: Optional[str] = None,
+    competitor_codes: Optional[str] = None,
+    limit: int = 12,
+):
+    codes = [c.strip() for c in competitor_codes.split(",") if c.strip()] if competitor_codes else None
+    try:
+        with _db_conn() as conn:
+            return competitor_service.recommend_for_project(
+                conn, project_code=project_code, competitor_codes=codes, limit=limit
+            )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/competitors/extract-prompt")
+async def api_competitor_extract_prompt(competitor_name: str = "", product_name: str = ""):
+    return {
+        "prompt": competitor_service.build_extract_prompt(
+            competitor_name=competitor_name, product_name=product_name
+        )
+    }
+
+
+@app.post("/api/competitors/points/bulk-import")
+async def api_competitor_bulk_import(req: CompetitorBulkImportRequest):
+    try:
+        with _db_conn() as conn:
+            return competitor_service.bulk_import_points(
+                conn,
+                competitor_code=req.competitor_code,
+                raw_text=req.raw_text,
+                dry_run=req.dry_run,
+                verified_at=req.verified_at,
+                source_type=req.source_type,
+                confidence=req.confidence,
+                source_detail=req.source_detail,
+            )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # 분리된 web_ui 폴더 내 ./style.css, ./app.js 등을 루트 경로에서도 404 없이 서빙

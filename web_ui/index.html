@@ -97,6 +97,11 @@
                 onclick="openSyncModal()">
           <span>📊 엑셀 일괄편집</span>
         </button>
+        <button type="button" class="lh-top-toggle" id="competitorMatrixBtn"
+                title="예상 경쟁사와 당사 강점·차별화 논리·방어 멘트를 비교하고 제안서용 표로 복사할 때 사용합니다."
+                onclick="openCompetitorModal('matrix')">
+          <span>⚔️ 경쟁사 비교</span>
+        </button>
         <button type="button" class="lh-top-toggle" id="assetHealthBtn"
                 title="인증서 만료, 누락 이미지, 미검수 축약본 등 DB 건강 상태를 한눈에 점검합니다."
                 onclick="openHealthModal()">
@@ -1523,16 +1528,136 @@
         <button type="button" class="btn-outline" onclick="renderHealthDetail('unmapped_ref_products')">제품 미연결 실적</button>
         <button type="button" class="btn-outline" onclick="renderHealthDetail('orphan_images')">미연결(고아) 파일</button>
         <button type="button" class="btn-outline" onclick="renderHealthDetail('unreviewed_assets')">미검수 자산</button>
+        <button type="button" class="btn-outline" onclick="renderHealthDetail('stale_competitor_points')">경쟁사 6개월 경과</button>
       </div>
       <div id="healthDetailBox" class="table-wrap" style="max-height:320px; border:1px solid #E5E8EB; border-radius:8px; padding:8px; font-size:12px;"></div>
     </div>
   </div>
 
+  <!-- [Phase 2b] 경쟁사 분석 및 차별화 비교 매트릭스 모달 -->
+  <div id="competitorModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.52); z-index:9000; align-items:center; justify-content:center;">
+    <div style="background:#fff; border-radius:12px; width:1040px; max-width:96vw; max-height:90vh; overflow:auto; padding:20px 24px; box-shadow:0 20px 50px rgba(0,0,0,0.25);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:15px;">⚔️ 경쟁사 비교 매트릭스 · 차별화 전략</strong>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" id="compTabMatrixBtn" class="btn-run" style="padding:4px 10px; font-size:12px;" onclick="switchCompetitorView('matrix')">① 비교 매트릭스 · 제안서 출력</button>
+          <button type="button" id="compTabManageBtn" class="btn-outline" style="padding:4px 10px; font-size:12px;" onclick="switchCompetitorView('manage')">② 경쟁사 · 비교항목 관리</button>
+          <button type="button" class="btn-outline" style="padding:2px 8px;" onclick="closeCompetitorModal()">✕</button>
+        </div>
+      </div>
+      <div style="background:#F8FAFC; border-left:3px solid #191C22; border-radius:6px; padding:9px 12px; font-size:12px; color:#334155; line-height:1.5; margin-bottom:14px;">
+        <b>언제 쓰나요?</b> 입찰 경쟁사가 예상될 때 <b>역량 축별 당사 강점·차별화 논리·방어 멘트</b>를 비교하고, 제안서 비교표(TSV)나 AI 보완 프롬프트로 바로 복사할 때 사용합니다.
+        확인일로부터 <b>6개월(180일)</b>이 지난 정보는 자동으로 재확인 경고가 표시됩니다.
+      </div>
+
+      <!-- 서브뷰 1: 비교 매트릭스 -->
+      <div id="compMatrixView">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <div id="compCheckList" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-outline" style="padding:4px 10px; font-size:12px;" onclick="loadProjectCompetitorRecommendations()">🎯 현재 사업 RFP 추천 보기</button>
+            <button type="button" class="btn-outline" style="padding:4px 10px; font-size:12px;" onclick="copyCompetitorTsv()">📋 PPT/엑셀용 비교표 복사</button>
+            <button type="button" class="btn-run" style="padding:4px 10px; font-size:12px;" onclick="copyCompetitorAiPrompt()">📋 AI 차별화 프롬프트 복사</button>
+          </div>
+        </div>
+        <div id="compRecommendBox" style="display:none; background:#F0F7FF; border:1px solid #A5D8FF; border-radius:8px; padding:10px 12px; margin-bottom:10px;"></div>
+        <div id="compMatrixKpi" style="font-size:12px; color:#495057; margin-bottom:8px;"></div>
+        <div id="compMatrixContainer" class="table-wrap" style="max-height:420px; border:1px solid #E5E8EB; border-radius:8px;"></div>
+      </div>
+
+      <!-- 서브뷰 2: 경쟁사 & 비교 포인트 관리 -->
+      <div id="compManageView" style="display:none;">
+        <div style="display:grid; grid-template-columns:1fr 1.4fr; gap:14px;">
+          <!-- 좌측: 경쟁사 등록/목록 -->
+          <div style="border:1px solid #E5E8EB; border-radius:8px; padding:12px;">
+            <strong style="font-size:13px;">1. 경쟁사 등록 · 수정</strong>
+            <div class="form-grid" style="margin-top:8px; gap:6px;">
+              <div class="form-group"><label>코드 (비우면 자동채번)</label><input type="text" id="cf_code" class="input-text" placeholder="예: COMP-001" /></div>
+              <div class="form-group"><label>경쟁사명 *</label><input type="text" id="cf_name" class="input-text" placeholder="예: A사" /></div>
+              <div class="form-group"><label>주력 제품명</label><input type="text" id="cf_product" class="input-text" placeholder="예: NetGate v3" /></div>
+              <div class="form-group"><label>주력 영역</label><input type="text" id="cf_segment" class="input-text" placeholder="예: 망연계 / CDR" /></div>
+            </div>
+            <div class="form-group" style="margin-top:6px;"><label>한 줄 포지셔닝</label><input type="text" id="cf_summary" class="input-text" placeholder="예: 공공 망연계 레거시 강세, 대용량 CDR 약점" /></div>
+            <div style="display:flex; gap:6px; margin-top:8px;">
+              <button type="button" class="btn-run" style="padding:4px 12px; font-size:12px;" onclick="saveCompetitorForm()">경쟁사 저장</button>
+              <button type="button" class="btn-outline" style="padding:4px 10px; font-size:12px;" onclick="resetCompetitorForm()">초기화</button>
+            </div>
+            <div class="table-wrap" style="max-height:220px; margin-top:10px;">
+              <table class="db-table">
+                <thead><tr><th>코드</th><th>경쟁사</th><th>제품</th><th>영역</th><th>항목</th><th>관리</th></tr></thead>
+                <tbody id="compListTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 우측: 비교 포인트 등록/목록 -->
+          <div style="border:1px solid #E5E8EB; border-radius:8px; padding:12px;">
+            <strong style="font-size:13px;">2. 역량 축별 비교 포인트 등록 · 수정</strong>
+            <datalist id="compAxisDatalist"></datalist>
+            <div class="form-grid" style="margin-top:8px; gap:6px;">
+              <div class="form-group"><label>대상 경쟁사 *</label><select id="cp_competitor_code" class="input-text"></select></div>
+              <div class="form-group"><label>역량 축 *</label><input type="text" id="cp_axis" list="compAxisDatalist" class="input-text" placeholder="예: CDR·악성코드 무해화" /></div>
+              <div class="form-group"><label>비교 항목 *</label><input type="text" id="cp_topic" class="input-text" placeholder="예: 대용량 첨부파일 무해화 속도" /></div>
+              <div class="form-group"><label>우열 판정 *</label>
+                <select id="cp_advantage" class="input-text"><option value="우위">우위</option><option value="동등">동등</option><option value="열위">열위</option></select>
+              </div>
+              <div class="form-group"><label>당사 강점</label><input type="text" id="cp_our_position" class="input-text" placeholder="예: 자체 고속 스트리밍 CDR 엔진" /></div>
+              <div class="form-group"><label>경쟁사 현황/한계</label><input type="text" id="cp_comp_position" class="input-text" placeholder="예: 외산 OEM 연동, 대용량 지연" /></div>
+              <div class="form-group"><label>제안서 차별화 논리</label><input type="text" id="cp_diff_logic" class="input-text" placeholder="예: 단일 벤더 기술지원 + 3배 빠른 처리" /></div>
+              <div class="form-group"><label>방어·반박 멘트</label><input type="text" id="cp_counter_script" class="input-text" placeholder="예: BMT 실측 결과 기준 답변" /></div>
+              <div class="form-group"><label>연결 당사 기능 ID (쉼표 구분)</label><input type="text" id="cp_linked_features" class="input-text" placeholder="예: SG-FILE-001, SG-COM-015" /></div>
+              <div class="form-group"><label>확인일 (YYYY-MM-DD) *</label><input type="date" id="cp_verified_at" class="input-text" /></div>
+              <div class="form-group"><label>출처 구분 *</label>
+                <select id="cp_source_type" class="input-text">
+                  <option value="공개규격서">공개규격서</option><option value="조달청">조달청</option><option value="BMT·POC">BMT·POC</option>
+                  <option value="영업제보">영업제보</option><option value="고객미팅">고객미팅</option><option value="기타">기타</option>
+                </select>
+              </div>
+              <div class="form-group"><label>확정 여부 *</label>
+                <select id="cp_confidence" class="input-text"><option value="확정">확정</option><option value="추정">추정</option></select>
+              </div>
+            </div>
+            <div class="form-group" style="margin-top:6px;"><label>출처 상세 (문서명/연도 등)</label><input type="text" id="cp_source_detail" class="input-text" placeholder="예: 2026 조달청 나라장터 규격서" /></div>
+            <div style="display:flex; gap:6px; margin-top:8px;">
+              <button type="button" class="btn-run" style="padding:4px 12px; font-size:12px;" onclick="saveCompetitorPointForm()">비교 포인트 저장</button>
+              <button type="button" class="btn-outline" style="padding:4px 10px; font-size:12px;" onclick="resetPointForm()">초기화</button>
+            </div>
+
+            <!-- 로컬 AI(Gemma 등) / 엑셀 일괄 붙여넣기 패널 -->
+            <details style="margin-top:12px; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:8px 10px;">
+              <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:#1E293B;">📥 AI(로컬 Gemma 등) · 엑셀 일괄 붙여넣기 (TSV · 마크다운 표 자동인식)</summary>
+              <div style="font-size:11.5px; color:#475569; margin:6px 0 8px;">
+                ① 위에서 <b>대상 경쟁사·확인일·출처</b>를 고른 뒤 <b>[규격서 추출 프롬프트 복사]</b>를 눌러 Gemma(또는 사용 중인 AI)에 규격서·BMT 메모와 함께 붙여넣으세요.<br>
+                ② AI가 돌려준 표(마크다운 표 <code>|...|</code> 또는 엑셀 TSV 모두 가능)를 아래에 붙여넣고 <b>[미리보기 검증] → [일괄 저장]</b>하세요.
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+                <button type="button" class="btn-outline" style="padding:3px 9px; font-size:11.5px;" onclick="copyCompetitorExtractPrompt()">📋 규격서 추출 프롬프트 복사</button>
+                <button type="button" class="btn-outline" style="padding:3px 9px; font-size:11.5px;" onclick="previewCompetitorBulkImport()">🔍 미리보기 검증</button>
+                <button type="button" class="btn-run" id="compBulkSaveBtn" style="padding:3px 10px; font-size:11.5px; display:none;" onclick="commitCompetitorBulkImport()">✅ 검증 통과 건 일괄 저장</button>
+              </div>
+              <textarea id="cp_bulk_raw" class="input-text" rows="4" style="width:100%; font-family:monospace; font-size:11.5px;" placeholder="| 역량축 | 비교항목 | 당사강점 | 경쟁사현황 | 우열 | 차별화논리 | 방어멘트 | 연결기능ID | 출처구분 | 확정여부 |"></textarea>
+              <div id="compBulkPreviewBox" style="margin-top:6px; max-height:170px; overflow:auto; font-size:11.5px;"></div>
+            </details>
+
+            <div class="table-wrap" style="max-height:200px; margin-top:10px;">
+              <table class="db-table">
+                <thead><tr><th>경쟁사</th><th>역량 축</th><th>항목</th><th>우열</th><th>확인일/출처</th><th>관리</th></tr></thead>
+                <tbody id="compPointListTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/app.js?v=0.4"></script>
 
-  <script src="/static/sync_project_ui.js?v=0.2"></script>
+  <script src="/static/sync_project_ui.js?v=0.3"></script>
 
   <script src="/static/rfp_judge_ui.js?v=0.1"></script>
+
+  <script src="/static/competitor_ui.js?v=0.1"></script>
 
   <script src="/static/inline_ui_1.js?v=0.2"></script>
 

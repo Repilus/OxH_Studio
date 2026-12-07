@@ -148,6 +148,7 @@ CONFIG_CELLS = [
     ("Binding_Guide", 12),
     ("Build_Only", 13),
     ("Font_Check", 14),
+    ("Theme_Preset", 15),
 ]
 
 # 읽는 코드는 없지만 손실 없이 보관하는 보조 시트

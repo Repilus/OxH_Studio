@@ -1,0 +1,44 @@
+{
+  "default": "oxh_blue",
+  "themes": {
+    "oxh_blue": {
+      "label": "OxH 표준 블루 (기본)",
+      "table_head_bg": "3F3F3F",
+      "table_head_fg": "FFFFFF",
+      "table_alt_bg": "F7F8FA",
+      "accent_bar": "1971C2",
+      "win_bg": "EBFBEE",
+      "win_fg": "2B8A3E",
+      "warn_bg": "FFF9DB",
+      "warn_fg": "D9480F",
+      "lose_bg": "FFF5F5",
+      "lose_fg": "C92A2A"
+    },
+    "public_navy": {
+      "label": "공공·국방 네이비",
+      "table_head_bg": "1B365D",
+      "table_head_fg": "FFFFFF",
+      "table_alt_bg": "F2F5F9",
+      "accent_bar": "1B365D",
+      "win_bg": "E6FCF5",
+      "win_fg": "087F5B",
+      "warn_bg": "FFF4E6",
+      "warn_fg": "D9480F",
+      "lose_bg": "FFF5F5",
+      "lose_fg": "C92A2A"
+    },
+    "finance_green": {
+      "label": "금융 딥그린",
+      "table_head_bg": "14532D",
+      "table_head_fg": "FFFFFF",
+      "table_alt_bg": "F3FAF6",
+      "accent_bar": "15803D",
+      "win_bg": "DCFCE7",
+      "win_fg": "166534",
+      "warn_bg": "FEF9C3",
+      "warn_fg": "A16207",
+      "lose_bg": "FEE2E2",
+      "lose_fg": "B91C1C"
+    }
+  }
+}

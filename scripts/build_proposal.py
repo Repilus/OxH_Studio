@@ -16,6 +16,7 @@ import re
 import sys
 import copy
 import hashlib
+import json
 import datetime
 import traceback
 
@@ -45,7 +46,7 @@ ASSET_ROOT = str(DIRS["auto_images"])
 OUTPUT_DIR = str(DIRS["output"])
 
 BENTO_COUNTS = {"BENTO-1-ARCH": 1, "BENTO-1-DETAIL": 1, "BENTO-2-SPLIT": 2, "BENTO-3-SPLIT": 3, "BENTO-6-GRID": 6}
-TABLE_LAYOUTS = ("TABLE-COMPLIANCE", "TABLE-HR", "TABLE-REF")
+TABLE_LAYOUTS = ("TABLE-COMPLIANCE", "TABLE-HR", "TABLE-REF", "TABLE-COMPETITOR")
 TABLE_BASE_LAYOUT = "BENTO-1-DETAIL"          # 표 장표의 머리글·바닥글을 빌려 오는 템플릿
 FALLBACK_INDEX = {"BENTO-1-ARCH": 1, "BENTO-1-DETAIL": 2, "BENTO-2-SPLIT": 3, "BENTO-3-SPLIT": 4, "BENTO-6-GRID": 5}
 HEADER_SHAPES = ("TXT_SECTION_PATH", "TXT_PAGE_TAG", "TXT_SLIDE_TITLE", "BOX_GOV_BG", "BAR_GOV_ACCENT",
@@ -155,6 +156,31 @@ def normalize_ids(raw):
     return ids, changed
 
 
+def load_ppt_theme(preset_name: str):
+    """Phase 3b: rules/ppt_themes.json에서 선택된 컬러 테마 팔레트를 로드합니다."""
+    default_pal = {
+        "table_head_bg": "3F3F3F", "table_head_fg": "FFFFFF", "table_alt_bg": "F7F8FA",
+        "win_bg": "EBFBEE", "win_fg": "2B8A3E", "warn_bg": "FFF9DB", "warn_fg": "D9480F",
+        "lose_bg": "FFF5F5", "lose_fg": "C92A2A",
+    }
+    p = os.path.join(CODE_DIR, "rules", "ppt_themes.json")
+    if not os.path.isfile(p):
+        return default_pal
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        themes = data.get("themes") or {}
+        key = (preset_name or "").strip() or data.get("default") or "oxh_blue"
+        return {**default_pal, **(themes.get(key) or themes.get("oxh_blue") or {})}
+    except Exception:
+        return default_pal
+
+
+def _rgb(hex_str: str) -> RGBColor:
+    h = (hex_str or "3F3F3F").lstrip("#").strip()
+    return RGBColor(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
 def load_config(wb, rep):
     ws = wb["사업_기본설정"]
     kv = {}
@@ -163,6 +189,7 @@ def load_config(wb, rep):
         m = re.match(r"^([A-Za-z_]+)\s*\(", k)
         if m:
             kv[m.group(1)] = ws.cell(r, 3).value
+    theme_preset = cell_text(kv.get("Theme_Preset")) or "oxh_blue"
     cfg = {
         "project_name": cell_text(kv.get("Project_Name")),
         "client_name": cell_text(kv.get("Client_Name")),
@@ -171,6 +198,8 @@ def load_config(wb, rep):
         "strict": (cell_text(kv.get("Strict_Precheck")) or "ON").upper() != "OFF",
         "binding_guide": cell_text(kv.get("Binding_Guide")).upper() == "ON",
         "font_check": (cell_text(kv.get("Font_Check")) or "ON").upper() != "OFF",
+        "theme_preset": theme_preset,
+        "theme": load_ppt_theme(theme_preset),
         "total_pages": None,
         "build_only": normalize_ids(kv.get("Build_Only"))[0],
     }
@@ -318,6 +347,33 @@ def load_db(wb, rep):
                 "guide": "유사 사업 레퍼런스 요약 카드 및 실적 집계표 배치", "reco": [],
                 "table": [client, pname, period, prod, sh.get(r, "Key_Message"), cstat],
             }, "실적_DB", r)
+
+    # ---- 경쟁사_비교 (Phase 3b: TABLE-COMPETITOR용 동적 시트)
+    if "경쟁사_비교" in wb.sheetnames:
+        csh = Sheet(wb["경쟁사_비교"], "경쟁사_비교")
+        comp_groups = {}
+        for r in csh.rows():
+            cc = csh.get(r, "Comp_Code").upper()
+            if not cc:
+                continue
+            cname = csh.get(r, "Comp_Name") or cc
+            stale_tag = " [재확인필요]" if csh.get(r, "Is_Stale").upper() == "Y" else ""
+            comp_groups.setdefault(cc, {"name": cname, "rows": []})["rows"].append([
+                csh.get(r, "Axis"),
+                csh.get(r, "Topic"),
+                csh.get(r, "Our_Pos"),
+                f"{cname}: {csh.get(r, 'Comp_Pos')}{stale_tag}",
+                csh.get(r, "Advantage") or "우위",
+                csh.get(r, "Diff_Logic"),
+            ])
+        for cc, info in comp_groups.items():
+            records[cc] = {
+                "kind": "COMP", "id": cc, "product": "", "tag": "COMP",
+                "title": f"{info['name']} 비교", "title_short": "", "gov_msg": f"{info['name']} 대비 당사 핵심 차별화 전략",
+                "body": [], "sub": [], "body_short": [], "sub_short": [], "short_status": "",
+                "asset_type": "NONE", "asset_code": "", "valid_raw": None, "guide": "", "reco": [],
+                "comp_rows": info["rows"],
+            }
     return records, registry
 
 
@@ -418,7 +474,7 @@ def validate(cfg, records, registry, reqs, storyboard, rep, is_portrait):
                     rep.add(ERR, w, f"조견표에 지정한 요구번호 '{i}'가 RFP_요구사항 시트에 없습니다.")
             if not sb["gov_override"]:
                 rep.add(WARN, w, "표 장표는 Gov_Override가 비어 있으면 거버닝 메시지 없이 생성됩니다.")
-        elif layout in ("TABLE-HR", "TABLE-REF"):
+        elif layout in ("TABLE-HR", "TABLE-REF", "TABLE-COMPETITOR"):
             if not ids:
                 rep.add(ERR, w, f"'{layout}'은(는) 코드가 1개 이상 필요합니다.")
             if not sb["gov_override"]:
@@ -429,7 +485,7 @@ def validate(cfg, records, registry, reqs, storyboard, rep, is_portrait):
             continue
 
         if layout != "TABLE-COMPLIANCE":
-            want = {"TABLE-HR": "HR", "TABLE-REF": "REF"}.get(layout)
+            want = {"TABLE-HR": "HR", "TABLE-REF": "REF", "TABLE-COMPETITOR": "COMP"}.get(layout)
             for i in ids:
                 rec = records.get(i)
                 if rec is None:
@@ -1025,6 +1081,7 @@ TABLE_SPECS = {
     "TABLE-COMPLIANCE": (["요구번호", "구분 / 명칭", "요구 내용", "수용 여부", "제안서 쪽"], [0.11, 0.17, 0.46, 0.11, 0.15]),
     "TABLE-HR": (["역할", "등급", "경력", "보유 자격", "핵심 경력", "담당 업무"], [0.15, 0.08, 0.09, 0.13, 0.29, 0.26]),
     "TABLE-REF": (["고객사", "사업명", "수행 기간", "적용 솔루션", "핵심 성과", "증빙"], [0.16, 0.23, 0.11, 0.14, 0.24, 0.12]),
+    "TABLE-COMPETITOR": (["역량 축", "비교 항목", "당사 강점", "경쟁사 현황", "우열", "차별화 논리"], [0.13, 0.15, 0.22, 0.22, 0.08, 0.20]),
 }
 NO_STYLE_GRID = "{5940675A-B579-460E-94D1-54222C63F5DA}"
 T_FONT_PT, T_HEAD_PT, T_PAD_PT = 8.0, 8.5, 3.0
@@ -1043,6 +1100,13 @@ def table_rows(sb, records, reqs, storyboard):
         sel = [q for q in reqs if not sb["ids"] or q["id"] in sb["ids"]]
         return [[q["id"], " / ".join(x for x in (q["category"], q["name"]) if x), q["detail"], q["compliance"],
                  ", ".join(f"p.{n}" for n in sorted(set(pages.get(q["id"], []))))] for q in sel]
+    if layout == "TABLE-COMPETITOR":
+        out = []
+        target_ids = sb["ids"] or [k for k, v in records.items() if v.get("kind") == "COMP"]
+        for i in target_ids:
+            if i in records and "comp_rows" in records[i]:
+                out.extend(records[i]["comp_rows"])
+        return out
     return [records[i]["table"] for i in sb["ids"] if i in records and "table" in records[i]]
 
 
@@ -1146,15 +1210,27 @@ def build_table_slides(prs, base_tpl, sb, cfg, records, reqs, storyboard, rep, i
             style.text = NO_STYLE_GRID
         for ci, w in enumerate(col_w):
             tbl.columns[ci].width = w
+        theme = cfg.get("theme") or load_ppt_theme("")
+        head_bg, head_fg = _rgb(theme["table_head_bg"]), _rgb(theme["table_head_fg"])
+        alt_bg = _rgb(theme["table_alt_bg"])
         tbl.rows[0].height = int(Pt(head_h))
         for ci, h in enumerate(headers):
-            set_cell(tbl.cell(0, ci), h, font_name, T_HEAD_PT, True, RGBColor(0xFF, 0xFF, 0xFF), RGBColor(0x3F, 0x3F, 0x3F), PP_ALIGN.CENTER)
+            set_cell(tbl.cell(0, ci), h, font_name, T_HEAD_PT, True, head_fg, head_bg, PP_ALIGN.CENTER)
         for ri, (cells, h) in enumerate(chunk, start=1):
             tbl.rows[ri].height = int(Pt(h))
-            fill = RGBColor(0xFF, 0xFF, 0xFF) if ri % 2 else RGBColor(0xF7, 0xF8, 0xFA)
+            base_fill = RGBColor(0xFF, 0xFF, 0xFF) if ri % 2 else alt_bg
             for ci, txt in enumerate(cells):
-                center = sb["layout"] == "TABLE-COMPLIANCE" and ci in (0, 3, 4)
-                set_cell(tbl.cell(ri, ci), txt, font_name, T_FONT_PT, ci == 0, RGBColor(0x3F, 0x3F, 0x3F), fill,
+                center = (sb["layout"] == "TABLE-COMPLIANCE" and ci in (0, 3, 4)) or (sb["layout"] == "TABLE-COMPETITOR" and ci == 4)
+                fg, fill, is_bold = RGBColor(0x3F, 0x3F, 0x3F), base_fill, (ci == 0)
+                t_clean = str(txt or "").strip()
+                if (sb["layout"] == "TABLE-COMPETITOR" and ci == 4) or (sb["layout"] == "TABLE-COMPLIANCE" and ci == 3):
+                    if t_clean in ("우위", "수용", "완전수용"):
+                        fg, fill, is_bold = _rgb(theme["win_fg"]), _rgb(theme["win_bg"]), True
+                    elif t_clean in ("부분수용", "협의필요"):
+                        fg, fill, is_bold = _rgb(theme["warn_fg"]), _rgb(theme["warn_bg"]), True
+                    elif t_clean in ("열위", "미지원"):
+                        fg, fill, is_bold = _rgb(theme["lose_fg"]), _rgb(theme["lose_bg"]), True
+                set_cell(tbl.cell(ri, ci), txt, font_name, T_FONT_PT, is_bold, fg, fill,
                          PP_ALIGN.CENTER if center else PP_ALIGN.LEFT)
         made += 1
     return made

@@ -35,6 +35,7 @@ from core.services import (
     reference_service,
     rfp_judge_service,
     snapshot_service,
+    storyboard_design_service,
     sync_service,
     taxonomy_service,
 )
@@ -1343,6 +1344,39 @@ async def api_mcp_reject_staging(staging_id: int, req: McpReviewRequest):
     try:
         with _db_conn() as conn:
             return mcp_service.reject_staging_item(conn, staging_id, reviewer_note=req.reviewer_note)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ==============================================================================
+# [Phase 3a] 빌드 전 스토리보드 설계 검증 & 레이아웃 추천 API (Gate 3)
+# ==============================================================================
+class ApplyLayoutRequest(BaseModel):
+    slide_no: str
+    layout_code: str
+    project_code: Optional[str] = None
+
+
+@app.get("/api/storyboard/design-check")
+async def api_storyboard_design_check(project_code: Optional[str] = None):
+    try:
+        with _db_conn() as conn:
+            return storyboard_design_service.check_storyboard_design(
+                conn, project_code=project_code, auto_images_dir=TARGET_DIRS["auto_images"]
+            )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/storyboard/apply-layout")
+async def api_storyboard_apply_layout(req: ApplyLayoutRequest):
+    try:
+        with _db_conn() as conn:
+            return storyboard_design_service.apply_recommended_layout(
+                conn, slide_no=req.slide_no, layout_code=req.layout_code, project_code=req.project_code
+            )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:

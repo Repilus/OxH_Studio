@@ -176,7 +176,35 @@ def build_snapshot(conn, template_path: Path, out_path: Path, project_code: Opti
         cfg = project_repo.get_config(conn, pid)
         ws = wb[sm.CONFIG_SHEET]
         for key, row in sm.CONFIG_CELLS:
+            if key == "Theme_Preset" and not ws.cell(row, 2).value:
+                ws.cell(row, 2).value = "Theme_Preset (PPT 컬러 테마)"
             ws.cell(row, sm.CONFIG_VALUE_COL).value = cfg.get(key)
+
+        # Phase 3b: 경쟁사 비교표 시트(경쟁사_비교) 동적 포함 (TABLE-COMPETITOR용)
+        has_comp = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='competitor_point'"
+        ).fetchone()
+        if has_comp:
+            from core.services import competitor_service
+            comp_pts = competitor_service.list_points(conn)
+            if comp_pts:
+                if "경쟁사_비교" in wb.sheetnames:
+                    del wb["경쟁사_비교"]
+                cws = wb.create_sheet("경쟁사_비교")
+                keys = ["Comp_Code", "Comp_Name", "Axis", "Topic", "Our_Pos", "Comp_Pos", "Advantage", "Diff_Logic", "Verified_At", "Is_Stale"]
+                labels = ["경쟁사코드", "경쟁사명", "역량축", "비교항목", "당사강점", "경쟁사현황", "우열", "차별화논리", "확인일", "노후여부"]
+                for ci, k in enumerate(keys, 1):
+                    cws.cell(3, ci).value = k
+                    cws.cell(4, ci).value = labels[ci - 1]
+                for ri, pt in enumerate(comp_pts, 5):
+                    vals = [
+                        pt["competitor_code"], pt["competitor_name"], pt["capability_axis"], pt["topic"],
+                        pt["our_position"], pt["comp_position"], pt["advantage"], pt["diff_logic"],
+                        pt["verified_at"], "Y" if pt["is_stale"] else "N",
+                    ]
+                    for ci, v in enumerate(vals, 1):
+                        cws.cell(ri, ci).value = v
+                stats["competitor_points"] = len(comp_pts)
 
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)

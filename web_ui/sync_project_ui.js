@@ -294,3 +294,50 @@ function renderHealthDetail(key) {
   const tbody = `<tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${r[c] ?? ''}</td>`).join('')}</tr>`).join('')}</tbody>`;
   box.innerHTML = `<table class="db-table">${thead}${tbody}</table>`;
 }
+
+/* Phase 4: 자산 건강도 모달 빠른 정비 액션 */
+async function exportMissingImagesExcelUi() {
+  const res = await fetch('/api/cleanup/export-missing-excel', { method: 'POST' });
+  const out = await res.json();
+  if (!res.ok) return alert(out.detail || '제작요청표 추출 실패');
+  alert(`누락 이미지 제작요청표를 생성했습니다.\n파일: Output_생성결과물/${out.file_name}\n(P0: ${out.counts?.P0 || 0}건 / P1: ${out.counts?.P1 || 0}건 / P2: ${out.counts?.P2 || 0}건)`);
+  if (typeof refreshOutputDock === 'function') refreshOutputDock();
+}
+
+async function archiveDeprecatedOrphansUi() {
+  const preRes = await fetch('/api/cleanup/archive-orphans', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ categories: ['deprecated_ref'], dry_run: true })
+  });
+  const pre = await preRes.json();
+  if (!pre.target_count) return alert('격리할 구버전(deprecated/SG-NEW) 고아 이미지가 없습니다.');
+  if (!confirm(`구버전 고아 이미지 ${pre.target_count}건을 삭제하지 않고 '99_구버전_백업/orphan_archive_*' 폴더로 안전 격리하시겠습니까?`)) return;
+  const res = await fetch('/api/cleanup/archive-orphans', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ categories: ['deprecated_ref'], dry_run: false })
+  });
+  const out = await res.json();
+  alert(`안전 격리 완료: ${out.moved_count}건 → 99_구버전_백업/${out.archive_name}`);
+  await loadAssetHealth(true);
+}
+
+async function autoConfirmExistingAssetsUi() {
+  const preRes = await fetch('/api/cleanup/confirm-existing-assets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dry_run: true })
+  });
+  const pre = await preRes.json();
+  if (!pre.confirmable_count) return alert('자동 검수 가능한 실존 자산이 없습니다.');
+  if (!confirm(`디스크에 실제 이미지가 존재하고 활성 기능에 연결된 미검수 자산 ${pre.confirmable_count}건을 '확인완료(자동)'로 일괄 처리하시겠습니까?`)) return;
+  const res = await fetch('/api/cleanup/confirm-existing-assets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dry_run: false })
+  });
+  const out = await res.json();
+  alert(`일괄 검수 완료: ${out.confirmed_count}건 확인완료 처리 (남은 미검수: ${out.remaining_count}건)`);
+  await loadAssetHealth(true);
+}

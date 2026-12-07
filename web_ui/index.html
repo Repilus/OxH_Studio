@@ -1565,7 +1565,13 @@
         <b>언제 쓰나요?</b> 입찰 전이나 주기적 자산 정비 시 눌러 인증서 만료·누락 이미지·미검수 축약본을 한 번에 확인하세요.
         축약 제목·본문은 <a href="#" onclick="closeHealthModal(); openSyncModal(); return false;" style="color:#2563EB; font-weight:700;">[📊 엑셀 일괄편집]</a>에서 한꺼번에 수정할 수 있습니다.
       </div>
-      <div id="healthSummaryGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-bottom:14px;"></div>
+      <div id="healthSummaryGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px; margin-bottom:10px;"></div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; padding:8px 10px; background:#F1F5F9; border-radius:8px; align-items:center;">
+        <span style="font-size:11.5px; font-weight:700; color:#334155;">⚡ 빠른 정비:</span>
+        <button type="button" class="btn-outline" style="padding:3px 9px; font-size:11.5px;" onclick="exportMissingImagesExcelUi()">📥 누락 이미지 제작요청표(.xlsx)</button>
+        <button type="button" class="btn-outline" style="padding:3px 9px; font-size:11.5px;" onclick="archiveDeprecatedOrphansUi()">🗂️ 구버전 고아 이미지 안전 격리</button>
+        <button type="button" class="btn-outline" style="padding:3px 9px; font-size:11.5px;" onclick="autoConfirmExistingAssetsUi()">✅ 실존 확인 자산 일괄 검수</button>
+      </div>
       <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;" id="healthTabBar">
         <button type="button" class="btn-outline" onclick="renderHealthDetail('cert_issues')">인증서 만료/누락</button>
         <button type="button" class="btn-outline" onclick="renderHealthDetail('missing_images')">누락 이미지</button>

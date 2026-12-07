@@ -28,6 +28,7 @@ from core import sheet_map as sm
 from core.services import (
     catalog_service,
     competitor_service,
+    data_cleanup_service,
     export_service,
     health_service,
     mcp_service,
@@ -1381,6 +1382,55 @@ async def api_storyboard_apply_layout(req: ApplyLayoutRequest):
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+# ==============================================================================
+# [Phase 4] 데이터 정합성 정리(고아 이미지 격리 · 누락 제작요청표 · 실존 자산 일괄 검수) API
+# ==============================================================================
+class ArchiveOrphansRequest(BaseModel):
+    categories: List[str] = Field(default_factory=lambda: ["deprecated_ref"])
+    dry_run: bool = True
+
+
+class ConfirmAssetsRequest(BaseModel):
+    dry_run: bool = True
+
+
+@app.get("/api/cleanup/summary")
+async def api_cleanup_summary(project_code: Optional[str] = None):
+    with _db_conn() as conn:
+        return {
+            "orphans": data_cleanup_service.analyze_orphan_images(conn, TARGET_DIRS["auto_images"]),
+            "missing": data_cleanup_service.analyze_missing_images_priority(conn, TARGET_DIRS["auto_images"], project_code=project_code),
+            "assets": data_cleanup_service.auto_confirm_existing_assets(conn, TARGET_DIRS["auto_images"], dry_run=True),
+        }
+
+
+@app.post("/api/cleanup/archive-orphans")
+async def api_cleanup_archive_orphans(req: ArchiveOrphansRequest):
+    with _db_conn() as conn:
+        return data_cleanup_service.archive_orphan_images(
+            conn, TARGET_DIRS["auto_images"], TARGET_DIRS["backup"],
+            categories=req.categories, dry_run=req.dry_run,
+        )
+
+
+@app.post("/api/cleanup/export-missing-excel")
+async def api_cleanup_export_missing_excel(project_code: Optional[str] = None):
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out_path = TARGET_DIRS["output"] / f"누락이미지_제작요청표_{ts}.xlsx"
+    with _db_conn() as conn:
+        return data_cleanup_service.export_missing_images_excel(
+            conn, TARGET_DIRS["auto_images"], out_path, project_code=project_code
+        )
+
+
+@app.post("/api/cleanup/confirm-existing-assets")
+async def api_cleanup_confirm_assets(req: ConfirmAssetsRequest):
+    with _db_conn() as conn:
+        return data_cleanup_service.auto_confirm_existing_assets(
+            conn, TARGET_DIRS["auto_images"], dry_run=req.dry_run
+        )
 
 
 # 분리된 web_ui 폴더 내 ./style.css, ./app.js 등을 루트 경로에서도 404 없이 서빙

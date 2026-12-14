@@ -4,6 +4,7 @@ __pycache__/
 build/
 dist/
 *.spec
+!Setup/OxH_Studio.spec
 *.exe
 
 # 로컬 전용 설정 및 임시 파일 제외

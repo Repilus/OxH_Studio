@@ -57,6 +57,7 @@ def set_mcp_mode(conn: sqlite3.Connection, mode: str, actor: str = "web") -> Dic
 def get_mcp_config_payload(conn: sqlite3.Connection) -> Dict:
     code_dir = get_code_dir()
     workspace_dir = get_workspace_dir(code_dir)
+    is_frozen = bool(getattr(sys, "frozen", False))
     server_script = code_dir / "mcp_server.py"
     python_exe = sys.executable
 
@@ -65,9 +66,20 @@ def get_mcp_config_payload(conn: sqlite3.Connection) -> Dict:
         conn.execute("SELECT COUNT(*) FROM mcp_staging WHERE status = 'pending'").fetchone()[0]
     )
 
+    if is_frozen:
+        cmd_args = ["--mcp"]
+        server_exists = True
+        server_display = f"{python_exe} --mcp"
+        cli_command = f'"{python_exe}" --mcp'
+    else:
+        cmd_args = [str(server_script)]
+        server_exists = server_script.is_file()
+        server_display = str(server_script)
+        cli_command = f'"{python_exe}" "{server_script}"'
+
     server_entry = {
         "command": python_exe,
-        "args": [str(server_script)],
+        "args": cmd_args,
         "env": {
             "OXH_WORKSPACE_DIR": str(workspace_dir),
             "PYTHONIOENCODING": "utf-8",
@@ -77,15 +89,15 @@ def get_mcp_config_payload(conn: sqlite3.Connection) -> Dict:
 
     return {
         "mode": mode,
-        "server_exists": server_script.is_file(),
+        "server_exists": server_exists,
         "python_exe": python_exe,
-        "server_script": str(server_script),
+        "server_script": server_display,
         "workspace_dir": str(workspace_dir),
         "pending_staging_count": pending_count,
         "tools": MCP_TOOL_CATALOG,
         "snippets": {
             "standard_json": standard_json,
-            "cli_command": f'"{python_exe}" "{server_script}"',
+            "cli_command": cli_command,
         },
     }
 
@@ -93,8 +105,9 @@ def get_mcp_config_payload(conn: sqlite3.Connection) -> Dict:
 def run_mcp_self_test(db_path: Optional[Path] = None, timeout_sec: float = 6.0) -> Dict:
     """로컬 mcp_server.py를 실제 stdio 프로세스로 기동해 initialize + tools/list 핸드셰이크를 검증합니다."""
     code_dir = get_code_dir()
+    is_frozen = bool(getattr(sys, "frozen", False))
     server_script = code_dir / "mcp_server.py"
-    if not server_script.is_file():
+    if not is_frozen and not server_script.is_file():
         return {"ok": False, "error": f"mcp_server.py 파일을 찾을 수 없습니다: {server_script}"}
 
     env = os.environ.copy()
@@ -123,7 +136,8 @@ def run_mcp_self_test(db_path: Optional[Path] = None, timeout_sec: float = 6.0) 
     if os.name == "nt":
         popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
-    proc = subprocess.Popen([sys.executable, str(server_script)], **popen_kwargs)
+    cmd = [sys.executable, "--mcp"] if is_frozen else [sys.executable, str(server_script)]
+    proc = subprocess.Popen(cmd, **popen_kwargs)
     try:
         stdout, stderr = proc.communicate(input=stdin_payload, timeout=timeout_sec)
     except subprocess.TimeoutExpired:

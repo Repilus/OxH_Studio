@@ -2,6 +2,17 @@
 
 > **Engineered by odt.** | 제안·사전규격 인텔리전스 및 보안 컴플라이언스 파이프라인
 
+## 🚀 일반 사용자 빠른 시작 (무설치 포터블 버전 · Python 설치 불필요)
+
+개발 환경이나 Python을 따로 설치할 필요 없이 **Windows에서 바로 실행**할 수 있습니다.
+
+1. 이 저장소 우측의 **[Releases]** 메뉴에서 최신 `OxH_Studio_Portable_*.zip` 파일을 다운로드합니다.
+2. 원하는 폴더에 압축을 푼 뒤, 폴더 안의 **`OxH_Studio.exe`**를 더블클릭합니다.
+3. 잠시 후 웹 브라우저(`http://127.0.0.1:8000`)가 자동으로 열립니다. 종료할 때는 함께 열린 상태 창을 닫아 주세요.
+4. 데이터 폴더(`OxH_Studio_Data`)는 `OxH_Studio` 폴더 옆(같은 상위 폴더)에 두면 자동 연결되며, 없으면 최초 실행 시 빈 데이터 폴더가 자동 생성됩니다.
+
+*(소스코드를 직접 내려받아 개발 모드로 실행할 경우 아래 3번 절차를 참고하세요.)*
+
 ---
 
 ## 1. 전체 워크플로우 한눈에 보기 (0 ~ 10번 탭)
@@ -58,8 +69,9 @@ OxH Studio는 **0~9번 제안서·사전규격 자동화 워크플로우**와 **
 
 ---
 
-## 4. 배포 및 빌드 참고 (`PyInstaller` / GitHub Releases)
+## 4. 무설치 포터블 배포 및 빌드 (`PyInstaller` / GitHub Releases)
 
-* `Launcher.py`를 기준으로 폴더형(`--onedir`) 패키지로 빌드한 뒤, 생성된 실행 폴더 안에 `web_ui/`(vendor 포함), `scripts/`, `prompts/`, `compliance_manager.py`, `workspace_config.json`을 함께 포함해 `.zip`으로 압축하면 다른 PC에서도 파이썬 설치 없이 실행할 수 있습니다.
-* 빌드 시 아이콘을 적용하려면 `oxh_pp_icon_v0.2.ico` 파일을 루트에 두고 `--icon="oxh_pp_icon_v0.2.ico"` 옵션을 지정합니다.
-* 배포 버전은 GitHub 저장소의 **Releases** 기능을 통해 `.zip` 파일 형태로 관리합니다.
+* **원클릭 로컬 빌드:** `Setup/01. 포터블_EXE_빌드.bat`을 더블클릭하거나 PowerShell에서 `.\Setup\build_portable.ps1 -Version "v0.4"`를 실행하면 `dist/OxH_Studio/` 실행 폴더와 배포용 `dist/OxH_Studio_Portable_*.zip` 파일이 자동 생성됩니다.
+* **자동 포함 항목:** `Setup/OxH_Studio.spec` 및 빌드 스크립트가 `OxH_Studio.exe`, `core/migrations/`, `web_ui/`(vendor 포함), `scripts/`, `rules/`, `prompts/`, `mcp_server.py`, `workspace_config.json`, `README.md`, `_사용방법_먼저읽어주세요.txt`를 일괄 패키징합니다.
+* **아이콘 적용:** 루트(또는 `Setup/`)에 `oxh_pp_icon_v0.2.ico` 파일을 두면 빌드 시 자동으로 아이콘이 적용됩니다.
+* **GitHub Releases 자동 배포:** `.github/workflows/release-portable.yml`이 포함되어 있어 `v0.4.0` 같은 버전 태그를 푸시(또는 Actions 탭에서 수동 실행)하면 Windows 환경에서 포터블 `.zip`이 자동 빌드되어 Releases에 업로드됩니다.
